@@ -17,7 +17,7 @@ let package = Package(
             name: "sirchr",
             dependencies: ["SirchrCore"],
             path: "App",
-            exclude: ["Info.plist"]
+            exclude: ["Info.plist", "MenuBarIcon.png"]
         ),
         .testTarget(
             name: "SirchrCoreTests",

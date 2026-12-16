@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -5,11 +6,27 @@ struct SirchrApp: App {
     @NSApplicationDelegateAdaptor(AppRuntime.self) private var runtime
 
     var body: some Scene {
-        MenuBarExtra("sirchr", systemImage: "magnifyingglass") {
+        MenuBarExtra {
             MenuContent()
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
+                .renderingMode(.original)
+                .accessibilityLabel("sirchr")
         }
         .menuBarExtraStyle(.menu)
     }
+}
+
+private enum MenuBarIcon {
+    // App/MenuBarIcon.png is 36×36 pixels. Point size 18 matches the menu bar.
+    static let image: NSImage = {
+        let loaded = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0) }
+        let image = loaded ?? NSImage(size: NSSize(width: 18, height: 18))
+        image.isTemplate = false
+        image.size = NSSize(width: 18, height: 18)
+        return image
+    }()
 }
 
 private struct MenuContent: View {
