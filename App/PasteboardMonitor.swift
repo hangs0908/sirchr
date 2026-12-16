@@ -1,0 +1,186 @@
+import AppKit
+import ApplicationServices
+import SirchrCore
+
+final class PasteboardMonitor {
+    var ignoreChangeCount = -1
+    var onBlocked: ((Bool) -> Void)?
+
+    private let history: ClipboardHistoryStore
+    private var timer: Timer?
+    private var lastChangeCount: Int
+    private let labelFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ko_KR")
+        formatter.dateFormat = "yyyy-MM-dd a h.mm.ss"
+        return formatter
+    }()
+
+    init(history: ClipboardHistoryStore) {
+        self.history = history
+        lastChangeCount = NSPasteboard.general.changeCount
+    }
+
+    func start() {
+        ingestIfNeeded()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.ingestIfNeeded()
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func ingestIfNeeded() {
+        let pasteboard = NSPasteboard.general
+        let count = pasteboard.changeCount
+        if count == ignoreChangeCount || count == lastChangeCount {
+            lastChangeCount = count
+            return
+        }
+        lastChangeCount = count
+        if isDenied(pasteboard) {
+            onBlocked?(true)
+            return
+        }
+        onBlocked?(false)
+        guard let captured = capture(pasteboard) else { return }
+        switch captured {
+        case .text(let text):
+            try? history.addText(text, sourceApp: sourceApp())
+        case .image(let payload):
+            try? history.addImage(payload, sourceApp: sourceApp())
+        }
+    }
+
+    private func isDenied(_ pasteboard: NSPasteboard) -> Bool {
+        if #available(macOS 15.4, *) {
+            return pasteboard.accessBehavior == .alwaysDeny
+        }
+        return false
+    }
+
+    private func capture(_ pasteboard: NSPasteboard) -> Captured? {
+        let text = pasteboard.string(forType: .string)
+        if let image = imagePayload(from: pasteboard, name: text), text == nil || Self.looksLikeImageName(text) {
+            return .image(image)
+        }
+        if let text, !text.isEmpty {
+            return .text(text)
+        }
+        if let image = imagePayload(from: pasteboard, name: text) {
+            return .image(image)
+        }
+        return nil
+    }
+
+    private func imagePayload(from pasteboard: NSPasteboard, name: String?) -> ImagePayload? {
+        let data = pngData(from: pasteboard)
+        guard let data, data.count <= 25_000_000 else { return nil }
+        let rep = NSBitmapImageRep(data: data)
+        let label = Self.looksLikeImageName(name) ? name : nil
+        return ImagePayload(
+            data: data,
+            width: rep?.pixelsWide,
+            height: rep?.pixelsHigh,
+            label: label ?? "스크린샷 \(labelFormatter.string(from: Date()))"
+        )
+    }
+
+    private func pngData(from pasteboard: NSPasteboard) -> Data? {
+        if let png = pasteboard.data(forType: .png) { return png }
+        guard
+            let tiff = pasteboard.data(forType: .tiff),
+            let rep = NSBitmapImageRep(data: tiff)
+        else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    private func sourceApp() -> String? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        if app.bundleIdentifier == Bundle.main.bundleIdentifier { return nil }
+        if app.bundleIdentifier == "com.sirchr.app" { return nil }
+        return app.localizedName
+    }
+
+    static func looksLikeImageName(_ text: String?) -> Bool {
+        guard let text, !text.isEmpty, text.count <= 80, !text.contains(where: \.isNewline) else { return false }
+        if text.contains("스크린샷") { return true }
+        let lowered = text.lowercased()
+        if lowered.contains("screenshot") || lowered.contains("screen shot") || lowered.hasPrefix("image") {
+            return true
+        }
+        return ["png", "jpg", "jpeg", "gif", "tif", "tiff", "heic", "webp"].contains { lowered.hasSuffix(".\($0)") }
+    }
+
+    private enum Captured {
+        case text(String)
+        case image(ImagePayload)
+    }
+}
+
+enum PasteService {
+    static func write(
+        _ record: ClipboardRecord,
+        history: ClipboardHistoryStore,
+        monitor: PasteboardMonitor
+    ) {
+        let pasteboard = NSPasteboard.general
+        switch record.kind {
+        case .text:
+            guard let text = record.text else { return }
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        case .image:
+            guard writeImage(record, history: history, pasteboard: pasteboard) else { return }
+        }
+        monitor.ignoreChangeCount = pasteboard.changeCount
+        try? history.touch(record.id)
+    }
+
+    static func sendCommandV() {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let key = CGKeyCode(KeyCode.v.rawValue)
+        guard
+            let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+            let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
+        else { return }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
+    static func open(urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    private static func writeImage(
+        _ record: ClipboardRecord,
+        history: ClipboardHistoryStore,
+        pasteboard: NSPasteboard
+    ) -> Bool {
+        guard
+            let url = history.imageURL(for: record),
+            let data = try? Data(contentsOf: url)
+        else { return false }
+        pasteboard.clearContents()
+        pasteboard.setData(data, forType: .png)
+        if let rep = NSBitmapImageRep(data: data), let tiff = rep.tiffRepresentation {
+            pasteboard.setData(tiff, forType: .tiff)
+        }
+        return true
+    }
+}
+
+enum Accessibility {
+    static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    static func prompt() {
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+    }
+}

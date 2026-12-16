@@ -1,0 +1,26 @@
+disabled_rules:
+  - todo
+identifier_name:
+  min_length: 1
+  max_length:
+    warning: 60
+    error: 80
+line_length:
+  warning: 160
+  error: 220
+excluded:
+  - .build
+  - dist
+file_length:
+  warning: 700
+  error: 1200
+type_body_length:
+  warning: 700
+  error: 1000
+function_body_length:
+  warning: 120
+  error: 200
+cyclomatic_complexity:
+  warning: 20
+  error: 30
+reporter: relative-path
