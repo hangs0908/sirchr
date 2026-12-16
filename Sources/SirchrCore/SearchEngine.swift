@@ -83,6 +83,31 @@ public enum SearchHit: Equatable, Identifiable {
     }
 }
 
+public struct NumberedSearchHit: Equatable, Identifiable {
+    public var number: Int
+    public var hit: SearchHit
+    public var id: String { hit.id }
+
+    public init(number: Int, hit: SearchHit) {
+        self.number = number
+        self.hit = hit
+    }
+}
+
+public enum ClipboardRowNumbers {
+    public static func numbered(_ hits: [SearchHit]) -> [NumberedSearchHit] {
+        var next = 1
+        return hits.map { hit in
+            guard case .clipboard = hit else {
+                return NumberedSearchHit(number: 0, hit: hit)
+            }
+            let number = next
+            next += 1
+            return NumberedSearchHit(number: number, hit: hit)
+        }
+    }
+}
+
 public enum SectionKind: String, Equatable {
     case apps
     case settings

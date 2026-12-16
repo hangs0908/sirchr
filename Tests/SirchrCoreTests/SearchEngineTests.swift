@@ -208,6 +208,36 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertEqual(none.escape, .clearQuery)
     }
 
+    func testEmptyQueryClipboardNumbersRunFromOneWithoutGaps() {
+        let records = (0..<6).map { index -> ClipboardRecord in
+            if index == 1 || index == 4 {
+                return imageRecord(label: "그림 \(index)", offset: TimeInterval(index))
+            }
+            return textRecord("글 \(index)", offset: TimeInterval(index))
+        }
+        let result = SearchEngine.search(
+            query: "",
+            scope: .all,
+            clipboard: records,
+            apps: [safari],
+            settings: [displays]
+        )
+        let hits = result.sections.first { $0.kind == .clipboard }?.hits ?? []
+        XCTAssertEqual(hits.count, 6)
+        XCTAssertEqual(ClipboardRowNumbers.numbered(hits).map(\.number), [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(ClipboardRowNumbers.numbered(hits).map(\.hit.title), hits.map(\.title))
+    }
+
+    func testClipboardNumbersFollowListPositionWhenRecordIDsRepeat() {
+        let shared = UUID()
+        let hits = (0..<6).map { index -> SearchHit in
+            let id = index >= 4 ? shared : UUID()
+            return .clipboard(textRecord("항목 \(index)", offset: TimeInterval(index), id: id))
+        }
+        XCTAssertEqual(Set(hits.map(\.id)).count, 5)
+        XCTAssertEqual(ClipboardRowNumbers.numbered(hits).map(\.number), [1, 2, 3, 4, 5, 6])
+    }
+
     func testPresentationLabels() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         XCTAssertEqual(RelativeTime.korean(from: now.addingTimeInterval(-5), now: now), "방금")
@@ -228,9 +258,9 @@ final class SearchEngineTests: XCTestCase {
         ]
     }
 
-    private func textRecord(_ text: String, offset: TimeInterval) -> ClipboardRecord {
+    private func textRecord(_ text: String, offset: TimeInterval, id: UUID = UUID()) -> ClipboardRecord {
         ClipboardRecord(
-            id: UUID(),
+            id: id,
             kind: .text,
             text: text,
             imageHash: nil,

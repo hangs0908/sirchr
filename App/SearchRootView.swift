@@ -117,8 +117,8 @@ struct SearchRootView: View {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(model.result.sections) { section in
                         sectionHeader(section)
-                        ForEach(Array(section.hits.enumerated()), id: \.element.id) { _, hit in
-                            row(hit)
+                        ForEach(ClipboardRowNumbers.numbered(section.hits)) { item in
+                            row(item.hit, number: item.number)
                         }
                     }
                     if model.result.showsImageNote && !model.result.isEmpty {
@@ -174,14 +174,13 @@ struct SearchRootView: View {
         return "\(section.hits.count)"
     }
 
-    private func row(_ hit: SearchHit) -> some View {
+    private func row(_ hit: SearchHit, number: Int) -> some View {
         let selected = model.selectedHit?.id == hit.id
         let hovered = hoveredID == hit.id && !selected
-        let showIndex = model.trimmedQuery.isEmpty
-        let index = (model.result.hits.firstIndex { $0.id == hit.id } ?? 0) + 1
+        let showIndex = model.trimmedQuery.isEmpty && number > 0
         return HStack(spacing: 8) {
-            if showIndex, case .clipboard = hit {
-                Text("\(index)")
+            if showIndex {
+                Text(verbatim: String(number))
                     .font(.system(size: 11))
                     .frame(width: 16, alignment: .trailing)
                     .foregroundStyle(selected ? palette.onSelection : palette.secondary)
@@ -662,21 +661,12 @@ private final class FittedImageView: NSView {
 private struct FileIcon: View {
     var path: String
     var size: CGFloat
-    @State private var image: NSImage?
 
     var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image).resizable()
-            } else {
-                RoundedRectangle(cornerRadius: size * 0.22).fill(Color(hex: 0x6E6E73))
-            }
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            let icon = NSWorkspace.shared.icon(forFile: path)
-            icon.size = NSSize(width: size, height: size)
-            image = icon
-        }
+        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .id(path)
     }
 }
