@@ -22,6 +22,8 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var trustTimer: Timer?
     private var chordKeys: [KeyCode] = []
     private var recordingModifiers = KeyModifiers()
+    private var settingsResizeScheduled = false
+    private var pendingSettingsHeight: CGFloat = 0
 
     private static let modifierKeyCodes: Set<UInt16> = [
         0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F
@@ -38,7 +40,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer: false
         )
         settingsWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 240),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -101,6 +103,8 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         closeSearch(returnFocus: false)
         model.accessibilityTrusted = Accessibility.isTrusted
         model.settingsTab = .shortcuts
+        settingsWindow.contentView?.layoutSubtreeIfNeeded()
+        applySettingsHeight(currentSettingsHeight())
         settingsWindow.center()
         settingsWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -144,10 +148,49 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow.title = "설정"
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.delegate = self
-        let host = NSHostingView(rootView: SettingsView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: 560, height: 480)
+        let host = NSHostingView(rootView: SettingsView(model: model) { [weak self] height in
+            self?.resizeSettings(to: height)
+        })
+        host.sizingOptions = [.standardBounds, .intrinsicContentSize]
         settingsWindow.contentView = host
-        settingsWindow.setContentSize(NSSize(width: 560, height: 480))
+    }
+
+    private func currentSettingsHeight() -> CGFloat {
+        guard let host = settingsWindow.contentView as? NSHostingView<SettingsView> else {
+            return pendingSettingsHeight
+        }
+        let intrinsic = host.intrinsicContentSize.height
+        if intrinsic > 1, intrinsic < 10_000 { return intrinsic }
+        let fitted = host.fittingSize.height
+        if fitted > 1, fitted < 10_000 { return fitted }
+        return pendingSettingsHeight
+    }
+
+    private func resizeSettings(to measured: CGFloat) {
+        pendingSettingsHeight = measured
+        guard !settingsResizeScheduled else { return }
+        settingsResizeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.settingsResizeScheduled = false
+            self.applySettingsHeight(self.pendingSettingsHeight)
+        }
+    }
+
+    private func applySettingsHeight(_ measured: CGFloat) {
+        let height = ceil(measured)
+        guard height > 1 else { return }
+        let content = settingsWindow.contentRect(forFrameRect: settingsWindow.frame)
+        guard abs(content.height - height) > 0.5 || abs(content.width - 560) > 0.5 else { return }
+        let next = NSSize(width: 560, height: height)
+        if settingsWindow.isVisible {
+            var frame = settingsWindow.frameRect(forContentRect: NSRect(origin: .zero, size: next))
+            frame.origin.x = settingsWindow.frame.origin.x
+            frame.origin.y = settingsWindow.frame.maxY - frame.height
+            settingsWindow.setFrame(frame, display: true)
+        } else {
+            settingsWindow.setContentSize(next)
+        }
     }
 
     private func wireModel() {

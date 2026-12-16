@@ -34,17 +34,23 @@ struct SearchRootView: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(palette.secondary)
                 .frame(width: 22, height: 22)
-            TextField(
-                "",
-                text: $model.query,
-                prompt: Text("앱·설정 검색 또는 클립보드 검색").foregroundColor(palette.secondary)
-            )
-            .textFieldStyle(.plain)
-            .font(.system(size: 22))
-            .foregroundStyle(palette.text)
-            .tint(palette.accent)
-            .focused($queryFocused)
-            .accessibilityLabel("앱·설정 검색 또는 클립보드 검색")
+            TextField("", text: $model.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 22))
+                .foregroundStyle(palette.text)
+                .tint(palette.accent)
+                .focused($queryFocused)
+                .accessibilityLabel("앱·설정 검색 또는 클립보드 검색")
+                .overlay(alignment: .leading) {
+                    if model.query.isEmpty {
+                        Text("앱·설정 검색 또는 클립보드 검색")
+                            .font(.system(size: 22))
+                            .foregroundStyle(palette.secondary)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             scopeControl
         }
         .padding(.horizontal, 16)

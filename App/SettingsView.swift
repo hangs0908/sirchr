@@ -4,31 +4,41 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: AppModel
+    var onContentHeight: (CGFloat) -> Void = { _ in }
     @FocusState private var recorderFocused: Bool
     @State private var recorderHovered = false
 
     private var palette: Palette { .resolve(scheme) }
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                tabBar
-                Group {
-                    if model.settingsTab == .general {
-                        general
-                    } else {
-                        shortcuts
-                    }
+        VStack(spacing: 0) {
+            tabBar
+            Group {
+                if model.settingsTab == .general {
+                    general
+                } else {
+                    shortcuts
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                actionBar
             }
-            .background(palette.window)
+            .frame(maxWidth: .infinity, alignment: .top)
+            actionBar
+        }
+        .frame(width: 560, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(palette.window)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: SettingsContentHeightKey.self, value: proxy.size.height)
+            }
+        }
+        .onPreferenceChange(SettingsContentHeightKey.self) { height in
+            onContentHeight(height)
+        }
+        .overlay {
             if model.shortcutDraft.isConfirmingClose {
                 unsavedSheet
             }
         }
-        .frame(width: 560, height: 480, alignment: .top)
         .onChange(of: recorderFocused) { value in
             model.recorderFocused = value
         }
@@ -331,5 +341,13 @@ private extension RecorderPhase {
     var isInvalid: Bool {
         if case .invalid = self { return true }
         return false
+    }
+}
+
+private struct SettingsContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
