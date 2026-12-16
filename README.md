@@ -1,3 +1,37 @@
-# New repo
+# sirchr
 
-This repo was created by a Cursor cloud agent.
+macOS menu-bar app. One global shortcut opens one window. The window searches apps and System Settings panes, and it keeps the last 50 clipboard items (text and images). The interface is Korean. The default shortcut is Option+Space (⌥Space), and it can be changed in Settings.
+
+The approved layout and copy are in [DESIGN.md](DESIGN.md), [design/unified-mockup.html](design/unified-mockup.html), and [design/settings-mockup.html](design/settings-mockup.html). How each screen is reached is in [.cursor/skills/sirchr-feature-map/SKILL.md](.cursor/skills/sirchr-feature-map/SKILL.md). What was checked about permissions and shortcuts, and what was not run on a Mac, is in [docs/platform-findings.md](docs/platform-findings.md).
+
+## Build on a Mac
+
+Requires macOS 13 or later.
+
+```sh
+swift test
+swift build -c release
+bash Scripts/make-app.sh
+swiftlint --strict
+```
+
+`Scripts/make-app.sh` writes `dist/sirchr.app`, copies `App/Info.plist` (`com.sirchr.app`, menu-bar agent), and ad-hoc signs it. GitHub Actions on `macos-latest` runs the tests, the release build, SwiftLint, and that script.
+
+The default shortcut is one key, so Carbon `RegisterEventHotKey` installs it without Accessibility (손쉬운 사용). A two-key shortcut saved in Settings, such as Command+S+Space, still needs Accessibility before that chord works. The menu-bar icon opens the window without that permission. Pasting into the previously focused app also needs Accessibility; without it, Return still copies the item back. Clipboard history is stored in `~/Library/Application Support/sirchr`, newest first, capped at 50.
+
+If the saved shortcut is two keys and sirchr is trusted, the first key is held for up to 0.18 seconds. For Command+S+Space, if Space arrives in that window, both keys are swallowed and the window toggles, so the chord does not also Save. If it does not arrive, the keys are replayed, which delays Command-S and Command-Space by up to 0.18 seconds.
+
+## What this Linux checkout could run
+
+`Package.swift` compiles `SirchrCore` and the tests on Linux. The menu-bar target is inside `#if os(macOS)` because it imports AppKit and SwiftUI. On the machine where this was written (`Linux 6.12.115+ x86_64`, Swift 6.2.3):
+
+- `swift test` passed: 28 tests, 0 failures (`ChordTrackerTests` 7, `ClipboardHistoryTests` 8, `SearchEngineTests` 9, `ShortcutTests` 4).
+- `swift build -c release` completed and built `SirchrCore` only. It did not produce a `sirchr` executable.
+- SwiftLint 0.58.2 `--strict` reported 0 violations in 21 files.
+- `swiftc -typecheck App/SirchrApp.swift` failed with `no such module 'SwiftUI'`. Typechecking the AppKit files fails with `no such module 'AppKit'`. There is no MacOSX SDK here, so the app was not built, signed, or launched.
+
+## Layout
+
+- `App/` — menu-bar app, search window, settings recorder, hotkey, pasteboard
+- `Sources/SirchrCore/` — clipboard store, search, shortcut rules (the tested part)
+- `Tests/SirchrCoreTests/` — history cap, order, dedupe, persistence, and search grouping
