@@ -48,31 +48,24 @@ struct SettingsView: View {
         HStack(spacing: 4) {
             tabButton(.general, "일반", "gearshape")
             tabButton(.shortcuts, "단축키", "keyboard")
-            Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(palette.separator).frame(height: 1)
+        }
     }
 
     private func tabButton(_ tab: AppModel.SettingsTab, _ title: String, _ symbol: String) -> some View {
-        let selected = model.settingsTab == tab
-        return Button {
+        SettingsTabButton(
+            title: title,
+            symbol: symbol,
+            selected: model.settingsTab == tab,
+            palette: palette
+        ) {
             model.settingsTab = tab
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                Text(title)
-            }
-            .font(.system(size: 13, weight: selected ? .semibold : .regular))
-            .foregroundStyle(selected ? palette.text : palette.secondary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(selected ? palette.hover : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var general: some View {
@@ -116,10 +109,6 @@ struct SettingsView: View {
                 Text("기본값: \(KeyShortcut.defaultOpen.inlineName)")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(palette.subtle)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
                 Spacer()
                 Button("기본값으로 되돌리기") {
                     model.updateDraft { $0.restoreDefault() }
@@ -194,15 +183,11 @@ struct SettingsView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(palette.text)
         case .value(let shortcut):
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 ForEach(Array(shortcut.symbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                         .foregroundStyle(palette.text)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .padding(.horizontal, 4)
-                        .background(palette.hover)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
             }
         }
@@ -341,6 +326,44 @@ private extension RecorderPhase {
     var isInvalid: Bool {
         if case .invalid = self { return true }
         return false
+    }
+}
+
+private struct SettingsTabButton: View {
+    var title: String
+    var symbol: String
+    var selected: Bool
+    var palette: Palette
+    var action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .foregroundStyle(selected ? palette.accent : palette.secondary)
+                Text(title)
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.text)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minWidth: 64, minHeight: 44)
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var fill: Color {
+        if selected { return palette.hover }
+        if hovered { return palette.subtle }
+        return .clear
     }
 }
 
