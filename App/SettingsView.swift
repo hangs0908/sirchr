@@ -94,8 +94,8 @@ struct SettingsView: View {
                     recorder
                 }
                 .padding(12)
-                if let note = noteView {
-                    note
+                if showsShortcutNote {
+                    noteView
                         .padding(.horizontal, 12)
                         .padding(.bottom, 12)
                 }
@@ -222,6 +222,10 @@ struct SettingsView: View {
         case .invalid, .value:
             return true
         }
+    }
+
+    private var showsShortcutNote: Bool {
+        model.shortcutDraft.inlineNote != nil || model.accessibilityWarning != nil
     }
 
     @ViewBuilder

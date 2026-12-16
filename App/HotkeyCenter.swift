@@ -119,7 +119,7 @@ final class HotkeyCenter {
         guard let created = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .default,
+            options: .defaultTap,
             eventsOfInterest: CGEventMask(mask),
             callback: HotkeyCenter.tapCallback,
             userInfo: pointer
@@ -204,9 +204,9 @@ final class HotkeyCenter {
 
     private func replay(_ events: [CGEvent], before current: CGEvent, proxy: CGEventTapProxy) {
         for event in events {
-            CGEvent.tapPostEvent(proxy, event)
+            event.tapPostEvent(proxy)
         }
-        CGEvent.tapPostEvent(proxy, current)
+        current.tapPostEvent(proxy)
     }
 
     private func armTimer() {

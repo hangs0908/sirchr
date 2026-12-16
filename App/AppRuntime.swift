@@ -1,5 +1,6 @@
 import AppKit
 import SirchrCore
+import SwiftUI
 
 final class SearchPanel: NSPanel {
     override var canBecomeKey: Bool { true }

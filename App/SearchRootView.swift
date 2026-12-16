@@ -512,23 +512,27 @@ struct SearchRootView: View {
     }
 
     private func highlighted(_ text: String, query: String, selected: Bool) -> Text {
+        let color = selected ? palette.onSelection : palette.text
         let ranges = TextMatch.ranges(in: text, query: query)
         guard !ranges.isEmpty else {
-            return Text(text).foregroundColor(selected ? palette.onSelection : palette.text)
+            return Text(text).foregroundColor(color)
         }
-        var result = Text("")
+        var pieces: [Text] = []
         var cursor = text.startIndex
         for range in ranges {
             if cursor < range.lowerBound {
-                result += Text(String(text[cursor..<range.lowerBound]))
+                pieces.append(Text(String(text[cursor..<range.lowerBound])))
             }
-            result += Text(String(text[range])).bold().underline()
+            pieces.append(Text(String(text[range])).bold().underline())
             cursor = range.upperBound
         }
         if cursor < text.endIndex {
-            result += Text(String(text[cursor..<text.endIndex]))
+            pieces.append(Text(String(text[cursor..<text.endIndex])))
         }
-        return result.foregroundColor(selected ? palette.onSelection : palette.text)
+        let combined = pieces.reduce(Text("")) { partial, piece in
+            partial + piece
+        }
+        return combined.foregroundColor(color)
     }
 
     private func previewAttributed(_ text: String) -> AttributedString {
