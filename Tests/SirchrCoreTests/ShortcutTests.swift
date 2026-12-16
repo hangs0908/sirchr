@@ -2,12 +2,18 @@ import XCTest
 @testable import SirchrCore
 
 final class ShortcutTests: XCTestCase {
-    func testDefaultChordIsCommandSSpaceAndIsNotASystemShortcut() {
-        XCTAssertEqual(KeyShortcut.defaultOpen.symbols, ["⌘", "S", "Space"])
-        XCTAssertEqual(KeyShortcut.defaultOpen.inlineName, "⌘S Space")
-        XCTAssertTrue(KeyShortcut.defaultOpen.needsEventTap)
+    func testDefaultOpenIsOptionSpaceAndDoesNotNeedAnEventTap() {
+        XCTAssertEqual(KeyShortcut.defaultOpen.modifiers, KeyModifiers(option: true))
+        XCTAssertEqual(KeyShortcut.defaultOpen.keyCodes, [.space])
+        XCTAssertEqual(KeyShortcut.defaultOpen.symbols, ["⌥", "Space"])
+        XCTAssertEqual(KeyShortcut.defaultOpen.inlineName, "⌥Space")
+        XCTAssertFalse(KeyShortcut.defaultOpen.needsEventTap)
         XCTAssertNil(KeyShortcut.validate(.defaultOpen))
         XCTAssertNil(SystemShortcutCatalog.feature(matching: .defaultOpen))
+        let commandSSpace = KeyShortcut(modifiers: .commandOnly, keyCodes: [.s, .space])
+        XCTAssertTrue(commandSSpace.needsEventTap)
+        XCTAssertNil(KeyShortcut.validate(commandSSpace))
+        XCTAssertNil(SystemShortcutCatalog.feature(matching: commandSSpace))
         XCTAssertEqual(
             SystemShortcutCatalog.feature(matching: KeyShortcut(modifiers: .commandOnly, keyCodes: [.space])),
             "Spotlight 검색"
@@ -137,9 +143,11 @@ private extension ShortcutDraft {
     var inlineNameOfDraft: String? { draft?.inlineName }
 }
 
+private let commandSSpace = KeyShortcut(modifiers: .commandOnly, keyCodes: [.s, .space])
+
 final class ChordTrackerTests: XCTestCase {
     func testOverlappingCommandSAndSpaceFiresOnce() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
         XCTAssertEqual(down(&tracker, KeyCode.space.rawValue), .fire)
         XCTAssertEqual(tracker.handle(.keyUp, key: KeyCode.space.rawValue), .hold)
@@ -149,13 +157,13 @@ final class ChordTrackerTests: XCTestCase {
     }
 
     func testEitherKeyOrderCompletesTheChord() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         XCTAssertEqual(down(&tracker, KeyCode.space.rawValue), .hold)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .fire)
     }
 
     func testTimeoutAndEarlyReleaseReplayInsteadOfFiring() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
         XCTAssertEqual(tracker.handle(.timeout), .replay)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
@@ -163,7 +171,7 @@ final class ChordTrackerTests: XCTestCase {
     }
 
     func testExtraModifierOrUnrelatedKeyDoesNotFire() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         let shifted = KeyModifiers(shift: true, command: true)
         XCTAssertEqual(tracker.handle(.keyDown, key: KeyCode.s.rawValue, modifiers: shifted), .pass)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
@@ -171,13 +179,13 @@ final class ChordTrackerTests: XCTestCase {
     }
 
     func testReleasingCommandBeforeTheChordCompletesReplays() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
         XCTAssertEqual(tracker.handle(.flagsChanged, modifiers: KeyModifiers()), .replay)
     }
 
     func testRepeatAfterFiringDoesNotFireAgain() {
-        var tracker = ChordTracker(shortcut: .defaultOpen)
+        var tracker = ChordTracker(shortcut: commandSSpace)
         XCTAssertEqual(down(&tracker, KeyCode.s.rawValue), .hold)
         XCTAssertEqual(down(&tracker, KeyCode.space.rawValue), .fire)
         let decision = tracker.handle(

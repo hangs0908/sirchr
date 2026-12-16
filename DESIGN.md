@@ -1,6 +1,6 @@
 # DESIGN.md — sirchr (앱·시스템 설정 검색 + 클립보드 기록)
 
-오너가 직접 쓰는 macOS 메뉴 막대 앱 **sirchr**. 단축키 하나(기본 **⌘S Space**, Command+S+Space, 설정에서 변경 가능)로 창 하나가 열리고, 그 창에서 앱·시스템 설정 검색과 최근 클립보드 50개를 함께 쓴다.
+오너가 직접 쓰는 macOS 메뉴 막대 앱 **sirchr**. 단축키 하나(기본 **⌥Space**, Option+Space, 설정에서 변경 가능)로 창 하나가 열리고, 그 창에서 앱·시스템 설정 검색과 최근 클립보드 50개를 함께 쓴다.
 
 - 화면 흐름: [docs/flow.md](docs/flow.md)
 - 합친 창 목업: [design/unified-mockup.html](design/unified-mockup.html) (라이트/다크 전환 포함)
@@ -131,7 +131,7 @@ macOS 시스템 폰트 SF Pro. HIG의 macOS 기본 글자 크기는 13 pt, 최�
 ### 단축키 기록기 (설정)
 | 상태 | 표현 |
 |---|---|
-| 기본 | 현재 조합 표시(예: ⌘ S Space), 1 pt border-strong 테두리, 높이 28 pt, 최소 너비 132 pt |
+| 기본 | 현재 조합 표시(예: ⌥ Space), 1 pt border-strong 테두리, 높이 28 pt, 최소 너비 132 pt |
 | hover | 배경 bg-hover |
 | focus | 3 pt accent 외곽선, 1 pt 띄움 |
 | 기록 중 | 테두리 accent, 배경 연한 accent, "단축키를 누르세요" + 캐럿. Esc 취소, ⌫ 지우기 |
@@ -144,7 +144,8 @@ macOS 시스템 폰트 SF Pro. HIG의 macOS 기본 글자 크기는 13 pt, 최�
 1. 알려진 시스템 단축키와 같음 → 오류. 저장 비활성. 예: ⌘Space = Spotlight. ⌥⌘Space를 기록하면 "Finder 창에서 Spotlight 검색" 오류다. [Mac keyboard shortcuts](https://support.apple.com/en-us/102650)
 2. 다른 앱이 등록한 전역 단축키와 같음 → 오류. 키 하나짜리 단축키만 Carbon `RegisterEventHotKey`의 `eventHotKeyExistsErr`(-9878)로 알 수 있다. 키를 두 개 쓰는 조합은 다른 앱의 단축키를 조회할 수 없다.
 3. ⌘·⌥·⌃ 없이 키만 누름 → 오류. 저장 비활성.
-- 기본값 ⌘S Space는 그 지원 문서의 시스템 단축키 목록에 없다. ⌘S는 문서 저장, ⌘Space는 Spotlight라서 앞쪽 키만 겹친다. 키를 두 개 쓰므로 전역으로 동작하려면 손쉬운 사용 권한이 필요하고, 권한이 없으면 노란 안내를 보이되 저장은 막지 않는다.
+- 기본값 ⌥Space는 그 지원 문서의 시스템 단축키 목록에 없다. 키 하나라서 Carbon `RegisterEventHotKey`로 등록되고, 손쉬운 사용 권한이 없어도 동작한다.
+- ⌘S Space처럼 키를 두 개 쓰는 조합도 설정에서 고를 수 있다. ⌘S는 문서 저장, ⌘Space는 Spotlight라서 앞쪽 키만 겹치고, 조합 전체는 그 목록에 없다. 키를 두 개 쓰므로 전역으로 동작하려면 손쉬운 사용 권한이 필요하고, 권한이 없으면 노란 안내를 보이되 저장은 막지 않는다.
 - 이전 안의 "두 단축키가 같음" 충돌은 단축키가 하나가 되어 없어졌다.
 
 ### 버튼
@@ -154,7 +155,7 @@ macOS 시스템 폰트 SF Pro. HIG의 macOS 기본 글자 크기는 13 pt, 최�
 
 | 키 | 동작 |
 |---|---|
-| ⌘S Space (기본, 변경 가능) | 합친 창 열기 / 닫기 |
+| ⌥Space (기본, 변경 가능) | 합친 창 열기 / 닫기 |
 | 글자 입력 | 앱·시스템 설정 + 클립보드 글 내용 일치 검색 (이미지 제외) |
 | ↑ / ↓ | 목록 이동, 섹션을 넘어 이동 |
 | ⌘1 / ⌘2 / ⌘3 | 범위: 전체 / 클립보드 / 앱·설정 |
@@ -185,7 +186,7 @@ macOS 시스템 폰트 SF Pro. HIG의 macOS 기본 글자 크기는 13 pt, 최�
 1. 붙여넣기는 이전 앱에 ⌘V를 보내는 방식이라 손쉬운 사용 권한이 필요하다. 권한이 없으면 복사만 하고 안내를 띄운다.
 2. 클립보드 기록은 `changeCount`가 바뀔 때 일반 페이스트보드를 읽는다. macOS 15.4의 `accessBehavior`가 `.alwaysDeny`이면 읽기를 멈추고 안내를 보여 준다. 그 안내가 모든 Mac에서 켜져 있는지는 문서와 개발자 기록만 있고, 이 환경에서는 확인하지 못했다.
 3. 시스템 설정은 `x-apple.systempreferences:` URL로 연다. 목록은 커뮤니티가 정리한 macOS 26 URL을 바탕으로 하고, 이 환경에서는 열어 보지 못했다.
-4. 기본 단축키는 ⌘S Space다. Apple 지원 문서의 시스템 단축키와 같지 않다. ⌥⌘Space는 그 문서에 Finder Spotlight로 있으므로, 기록하면 오류다.
+4. 기본 단축키는 ⌥Space다. Apple 지원 문서의 시스템 단축키와 같지 않고, 키 하나라서 손쉬운 사용 없이 동작한다. ⌘S Space처럼 키를 두 개 쓰는 조합은 그 권한이 필요하다. ⌥⌘Space는 그 문서에 Finder Spotlight로 있으므로, 기록하면 오류다.
 5. 다른 앱의 전역 단축키는 키 하나짜리 등록이 실패할 때만 알 수 있다.
 6. 범위 전환 ⌘1/⌘2/⌘3는 넣는다.
 7. 목업은 Linux 브라우저에서 렌더했다. SF Pro가 없어 대체 글꼴로 보였고, 실제 macOS에서의 글자 모양은 확인하지 못했다.

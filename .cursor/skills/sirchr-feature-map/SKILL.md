@@ -5,14 +5,14 @@ description: Map of every sirchr screen and how to reach it. Use when reading a 
 
 # sirchr feature map
 
-sirchr is a macOS menu-bar app. One window searches apps, System Settings panes, and clipboard text, and shows the last 50 clipboard items when the search field is empty. UI copy is Korean. The default global shortcut is Command+S+Space (shown as ⌘S Space).
+sirchr is a macOS menu-bar app. One window searches apps, System Settings panes, and clipboard text, and shows the last 50 clipboard items when the search field is empty. UI copy is Korean. The default global shortcut is Option+Space (shown as ⌥Space).
 
 Screens below use the names from `design/unified-mockup.html` and `design/settings-mockup.html`. If a report says “the yellow warning” or quotes a Korean string, match it here before changing code.
 
 ## How the window opens and closes
 
 - Menu bar magnifying-glass icon → sirchr 열기. Works with no Accessibility permission.
-- Global shortcut. Default ⌘S Space. Changed in Settings. If the shortcut was cleared, only the menu bar opens the window.
+- Global shortcut. Default ⌥Space. It is one key, so Carbon registers it and it works with no Accessibility permission. Changed in Settings. A two-key shortcut such as ⌘S Space can still be saved, and that chord needs Accessibility. If the shortcut was cleared, only the menu bar opens the window.
 - Pressing the shortcut again, clicking outside the window, or Esc when the search field is empty closes it and returns to the previously focused app.
 - Esc when the field has any characters, including spaces, clears the field and does not close.
 - ⌘, or the menu item 설정… opens Settings and closes the search window.
@@ -57,17 +57,17 @@ If `NSPasteboard.accessBehavior` is `.alwaysDeny` (macOS 15.4+) and the query is
 
 ### Chord without Accessibility
 
-The window still opens from the menu bar. The global chord does nothing until Accessibility is granted. Settings shows a yellow note, not a red error, and Save stays enabled. The menu gains `손쉬운 사용 허용…` while the saved shortcut uses two keys and trust is missing. The first launch prompts once.
+The default ⌥Space works without Accessibility. The window still opens from the menu bar. A saved two-key chord does nothing until Accessibility is granted. Settings shows a yellow note, not a red error, and Save stays enabled. The menu gains `손쉬운 사용 허용…` while the saved shortcut uses two keys and trust is missing. The first launch prompts once, and only when that saved shortcut needs a tap.
 
 ## Settings window
 
-Title `설정`, 560 pt wide. Tabs `일반` and `단축키`. The shortcut tab is the one the mockup specifies. One recorder, label `창 열기`, subtitle `앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요`. Tag `기본값: ⌘S Space`.
+Title `설정`, 560 pt wide. Tabs `일반` and `단축키`. The shortcut tab is the one the mockup specifies. One recorder, label `창 열기`, subtitle `앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요`. Tag `기본값: ⌥Space`.
 
 Click the recorder, or focus it and press Space or Return, to record. Recording suspends the live shortcut. The recorder shows `단축키를 누르세요`. Status line: `Esc 취소 · ⌫ 지우기`. Esc restores the previous draft. Delete with no ⌘ ⌥ ⌃ clears the shortcut. A key with no ⌘, ⌥, or ⌃ ends recording and shows that key plus `⌘, ⌥, ⌃ 중 하나 이상을 함께 눌러 주세요`. A chord is committed on the first key-up, so the keys have to overlap.
 
 | Mockup state | What you see | How to reach it |
 |---|---|---|
-| 1. Default | Recorder shows ⌘ S Space. No red error. 되돌리기 and 저장 disabled. Yellow note only if the two-key shortcut is saved and Accessibility is missing | Open Settings before changing anything |
+| 1. Default | Recorder shows ⌥ Space. No red error. 되돌리기 and 저장 disabled. No yellow note. A yellow note appears only if a two-key shortcut is saved and Accessibility is missing | Open Settings before changing anything |
 | 2. Hover | Recorder background is the hover color | Pointer over the recorder |
 | 3. Focus | 3 pt accent ring | Tab to the recorder |
 | 4. Recording | Accent border, `단축키를 누르세요`, blinking caret. Both buttons under the recorder stay disabled | Click the recorder |
@@ -75,17 +75,17 @@ Click the recorder, or focus it and press Space or Return, to record. Recording 
 | 6. System conflict | Red border. `⌘Space는 Spotlight 검색에 쓰이고 있어요. 다른 조합을 눌러 주세요.` 저장 disabled | Record ⌘Space, or ⌥⌘Space (Finder Spotlight), or ⌘S (Save) |
 | 7. Other app | Red border. `⌃⌥Space는 다른 앱이 이미 쓰고 있어요…` 저장 disabled | Save a one-key shortcut and have `RegisterEventHotKey` return -9878. Two-key chords cannot detect this |
 | 8. Missing modifier | Recorder shows the bare key, for example V. Red message about ⌘, ⌥, ⌃. 저장 disabled, 되돌리기 enabled | While recording, press a letter with no ⌘, ⌥, or ⌃ |
-| 9. Restore default | Recorder returns to ⌘S Space. Status `기본값으로 되돌렸어요. 저장하면 적용돼요` | From a saved non-default shortcut, click `기본값으로 되돌리기`, then 저장 to apply |
+| 9. Restore default | Recorder returns to ⌥Space. Status `기본값으로 되돌렸어요. 저장하면 적용돼요` | From a saved non-default shortcut, click `기본값으로 되돌리기`, then 저장 to apply |
 | 10. Unsaved sheet | `변경한 단축키를 저장할까요?` / `저장하지 않으면 바꾼 내용이 사라져요.` Buttons `계속 편집`, `저장 안 함`, `저장` | With a dirty draft, press Esc, click 취소, or close the window |
 | 11. Cleared | Recorder says `없음`. Info: `단축키 없이 두면 메뉴 막대 아이콘으로만 열 수 있어요` | While recording, press Delete. Save |
 
-A system-shortcut match is a blocking error, not a yellow warning. The old yellow Finder warning does not appear for ⌘S Space.
+A system-shortcut match is a blocking error, not a yellow warning. The old yellow Finder warning does not appear for ⌥Space.
 
 일반 only describes the app: one window, 50 clipboard items, images found by clearing the search.
 
 ## Menu bar
 
-- `sirchr 열기 (⌘S Space)` or `sirchr 열기` when cleared
+- `sirchr 열기 (⌥Space)` or `sirchr 열기` when cleared
 - `설정…` (⌘,)
 - `손쉬운 사용 허용…` when the saved shortcut needs a tap and Accessibility is off
 - `sirchr 종료`

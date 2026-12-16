@@ -123,7 +123,9 @@ public struct KeyShortcut: Equatable, Codable {
         self.keyCodes = keyCodes
     }
 
-    public static let defaultOpen = KeyShortcut(modifiers: .commandOnly, keyCodes: [.s, .space])
+    public static let defaultOpen = KeyShortcut(
+        modifiers: KeyModifiers(option: true), keyCodes: [.space]
+    )
 
     public var keySet: Set<UInt16> { Set(keyCodes.map(\.rawValue)) }
 

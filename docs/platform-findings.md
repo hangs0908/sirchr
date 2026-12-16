@@ -8,7 +8,7 @@ sirchr copies by writing `NSPasteboard.general`. That part does not post a key. 
 
 Apple’s event-tap documentation says a tap created to modify the event stream needs the process to be trusted for accessibility, and an untrusted `CGEvent.tapCreate` returns null. The same trust check (`AXIsProcessTrusted`) is what sirchr uses before posting Command-V. Without that trust, the posted Command-V is not a reliable way to type into another app, so the window stays open and shows “붙여넣기에는 손쉬운 사용 권한이 필요해요” after the copy has already succeeded.
 
-A single-key global shortcut uses Carbon `RegisterEventHotKey`, which does not need Accessibility. The default shortcut is Command+S+Space, two keys, so Carbon cannot represent it. That chord is an active event tap (`CGEvent.tapCreate` with `.default`, which can swallow events). The tap needs Accessibility. If it is missing, the menu bar still opens the window, Settings still saves the shortcut, and a yellow note says the chord needs 손쉬운 사용.
+A single-key global shortcut uses Carbon `RegisterEventHotKey`, which does not need Accessibility. The default shortcut is Option+Space (⌥Space), one key, so it takes that path. A two-key chord such as Command+S+Space cannot be represented by Carbon. That chord is an active event tap (`CGEvent.tapCreate` with `.defaultTap`, which can swallow events). The tap needs Accessibility. If it is missing, the menu bar still opens the window, Settings still saves the shortcut, and a yellow note says the chord needs 손쉬운 사용.
 
 This was not tried on a Mac. The conclusion is from Apple’s tap API and from the code path above.
 
@@ -52,6 +52,10 @@ Two URLs in the catalog were not in that Tahoe list:
 
 None of these URLs were opened on a Mac from this environment.
 
+## Option+Space is not a documented system shortcut
+
+The default open shortcut is Option–Space bar. It is one key, so `RegisterEventHotKey` can install it, and it does not need Accessibility. It is not in the list below. Command+S+Space is also absent from that list; it remains a valid two-key shortcut, and that shape still needs an event tap.
+
 ## Command+S+Space is not a documented system shortcut
 
 Apple’s Mac keyboard shortcuts page, https://support.apple.com/en-us/102650 (the copy read for this build lists a 2026 update and macOS 27 items), includes:
@@ -67,7 +71,7 @@ Command-S together with Space is not on that page. sirchr’s catalog treats an 
 
 `RegisterEventHotKey` does not tell you that a shortcut is reserved by the system. Option-Command-Space can still be registered. The system list is therefore maintained by hand in `SystemShortcutCatalog`.
 
-While sirchr is running and trusted, the chord tracker holds the first matching key for 0.18 seconds. If the rest of the chord arrives, both keys are swallowed and the window toggles, so Command-S does not also Save. If it does not arrive, the held events are replayed, which delays Command-S (Save) and Command-Space (Spotlight) by up to that 0.18 seconds. There is no API that lists other apps’ hotkeys. A one-key shortcut that another app already registered comes back as Carbon `eventHotKeyExistsErr` (-9878). A two-key chord cannot be checked that way.
+While sirchr is running and trusted, a two-key shortcut makes the chord tracker hold the first matching key for 0.18 seconds. The default Option+Space does not use that hold. If the rest of the chord arrives, both keys are swallowed and the window toggles, so Command-S does not also Save. If it does not arrive, the held events are replayed, which delays Command-S (Save) and Command-Space (Spotlight) by up to that 0.18 seconds. There is no API that lists other apps’ hotkeys. A one-key shortcut that another app already registered comes back as Carbon `eventHotKeyExistsErr` (-9878). A two-key chord cannot be checked that way.
 
 ## What was run
 

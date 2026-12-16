@@ -1,6 +1,6 @@
 # sirchr
 
-macOS menu-bar app. One global shortcut opens one window. The window searches apps and System Settings panes, and it keeps the last 50 clipboard items (text and images). The interface is Korean. The default shortcut is Command+S+Space (⌘S Space), and it can be changed in Settings.
+macOS menu-bar app. One global shortcut opens one window. The window searches apps and System Settings panes, and it keeps the last 50 clipboard items (text and images). The interface is Korean. The default shortcut is Option+Space (⌥Space), and it can be changed in Settings.
 
 The approved layout and copy are in [DESIGN.md](DESIGN.md), [design/unified-mockup.html](design/unified-mockup.html), and [design/settings-mockup.html](design/settings-mockup.html). How each screen is reached is in [.cursor/skills/sirchr-feature-map/SKILL.md](.cursor/skills/sirchr-feature-map/SKILL.md). What was checked about permissions and shortcuts, and what was not run on a Mac, is in [docs/platform-findings.md](docs/platform-findings.md).
 
@@ -17,9 +17,9 @@ swiftlint --strict
 
 `Scripts/make-app.sh` writes `dist/sirchr.app`, copies `App/Info.plist` (`com.sirchr.app`, menu-bar agent), and ad-hoc signs it. GitHub Actions on `macos-latest` runs the tests, the release build, SwiftLint, and that script.
 
-The default shortcut is two keys, so the running app needs Accessibility (손쉬운 사용) before the chord works. The menu-bar icon opens the window without that permission. Pasting into the previously focused app also needs Accessibility; without it, Return still copies the item back. Clipboard history is stored in `~/Library/Application Support/sirchr`, newest first, capped at 50.
+The default shortcut is one key, so Carbon `RegisterEventHotKey` installs it without Accessibility (손쉬운 사용). A two-key shortcut saved in Settings, such as Command+S+Space, still needs Accessibility before that chord works. The menu-bar icon opens the window without that permission. Pasting into the previously focused app also needs Accessibility; without it, Return still copies the item back. Clipboard history is stored in `~/Library/Application Support/sirchr`, newest first, capped at 50.
 
-While sirchr is running and trusted, the first key of Command+S+Space is held for up to 0.18 seconds. If Space arrives in that window, both keys are swallowed and the window toggles, so the chord does not also Save. If it does not arrive, the keys are replayed, which delays Command-S and Command-Space by up to 0.18 seconds.
+If the saved shortcut is two keys and sirchr is trusted, the first key is held for up to 0.18 seconds. For Command+S+Space, if Space arrives in that window, both keys are swallowed and the window toggles, so the chord does not also Save. If it does not arrive, the keys are replayed, which delays Command-S and Command-Space by up to 0.18 seconds.
 
 ## What this Linux checkout could run
 
