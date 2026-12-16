@@ -4,7 +4,6 @@ import SirchrCore
 enum AppIndex {
     static func load() -> [AppEntry] {
         let manager = FileManager.default
-        var urls: [URL] = []
         let home = manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
         let roots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -13,16 +12,12 @@ enum AppIndex {
             URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"),
             home
         ]
-        for root in roots {
-            collectApps(at: root, into: &urls, depth: root.pathExtension == "app" ? 1 : 0)
-        }
-        for app in NSWorkspace.shared.runningApplications {
-            if let url = app.bundleURL { urls.append(url) }
-        }
+        let running = NSWorkspace.shared.runningApplications.compactMap(\.bundleURL)
+        let urls = AppBundleFinder.collect(roots: roots, alsoIncluding: running)
         var seen = Set<String>()
         var entries: [AppEntry] = []
         let ownPath = Bundle.main.bundlePath
-        for url in urls where url.pathExtension == "app" {
+        for url in urls where url.pathExtension.lowercased() == "app" {
             let path = url.standardizedFileURL.path
             guard path != ownPath, seen.insert(path).inserted else { continue }
             let name = displayName(for: url)
@@ -30,22 +25,6 @@ enum AppIndex {
             entries.append(AppEntry(name: name, path: path))
         }
         return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    private static func collectApps(at url: URL, into urls: inout [URL], depth: Int) {
-        if url.pathExtension == "app" {
-            urls.append(url)
-            return
-        }
-        guard depth < 2 else { return }
-        let children = (try? FileManager.default.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        for child in children {
-            collectApps(at: child, into: &urls, depth: depth + 1)
-        }
     }
 
     private static func displayName(for url: URL) -> String {

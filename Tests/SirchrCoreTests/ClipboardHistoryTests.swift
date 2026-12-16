@@ -2,6 +2,8 @@ import XCTest
 @testable import SirchrCore
 
 final class ClipboardHistoryTests: XCTestCase {
+    private static let onePixelPNG =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     private var directory: URL!
 
     override func setUpWithError() throws {
@@ -137,6 +139,22 @@ final class ClipboardHistoryTests: XCTestCase {
         try Data("not json".utf8).write(to: directory.appendingPathComponent("history.json"))
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertTrue(reloaded.records.isEmpty)
+    }
+
+    func testStoredBinFileStillLoadsAsPNG() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let png = try XCTUnwrap(Data(base64Encoded: Self.onePixelPNG))
+        let record = try store.addImage(
+            ImagePayload(data: png, width: 1, height: 1, label: "픽셀"),
+            sourceApp: nil
+        )
+        let url = try XCTUnwrap(store.imageURL(for: record))
+        XCTAssertEqual(url.pathExtension, "bin")
+        let stored = try XCTUnwrap(StoredImageFile.read(at: url))
+        XCTAssertEqual(stored.width, 1)
+        XCTAssertEqual(stored.height, 1)
+        XCTAssertEqual(stored.data, png)
+        XCTAssertNil(StoredImageFile.read(Data([1, 2, 3, 4])))
     }
 
     func testTextAndImageBothReloadInOrder() throws {
