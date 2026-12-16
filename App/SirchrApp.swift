@@ -10,7 +10,7 @@ struct SirchrApp: App {
             MenuContent()
         } label: {
             Image(nsImage: MenuBarIcon.image)
-                .renderingMode(.original)
+                .renderingMode(.template)
                 .accessibilityLabel("sirchr")
         }
         .menuBarExtraStyle(.menu)
@@ -18,15 +18,23 @@ struct SirchrApp: App {
 }
 
 private enum MenuBarIcon {
-    // App/MenuBarIcon.png is 36×36 pixels. Point size 18 matches the menu bar.
+    // 18 pt template glyph. MenuBarIcon.png is 36×36 (@2x). MenuBarIcon18.png is 18×18.
     static let image: NSImage = {
-        let loaded = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png")
-            .flatMap { NSImage(contentsOf: $0) }
-        let image = loaded ?? NSImage(size: NSSize(width: 18, height: 18))
-        image.isTemplate = false
-        image.size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: NSSize(width: 18, height: 18))
+        addRepresentation(named: "MenuBarIcon18", to: image)
+        addRepresentation(named: "MenuBarIcon", to: image)
+        image.isTemplate = true
         return image
     }()
+
+    private static func addRepresentation(named name: String, to image: NSImage) {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let rep = NSBitmapImageRep(contentsOf: url) else {
+            return
+        }
+        rep.size = NSSize(width: 18, height: 18)
+        image.addRepresentation(rep)
+    }
 }
 
 private struct MenuContent: View {

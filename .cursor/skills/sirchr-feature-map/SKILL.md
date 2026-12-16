@@ -11,7 +11,7 @@ Screens below use the names from `design/unified-mockup.html` and `design/settin
 
 ## How the window opens and closes
 
-- Menu bar icon (the app icon) → sirchr 열기. Works with no Accessibility permission.
+- Menu bar icon (white window outline with a caret, no background) → sirchr 열기. Works with no Accessibility permission.
 - Global shortcut. Default ⌥Space. It is one key, so Carbon registers it and it works with no Accessibility permission. Changed in Settings. A two-key shortcut such as ⌘S Space can still be saved, and that chord needs Accessibility. If the shortcut was cleared, only the menu bar opens the window.
 - Pressing the shortcut again, clicking outside the window, or Esc when the search field is empty closes it and returns to the previously focused app.
 - Esc when the field has any characters, including spaces, clears the field and does not close.
