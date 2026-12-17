@@ -24,8 +24,14 @@ final class AppModel: ObservableObject {
     @Published var clipboardBlocked = false
     @Published var shortcutDraft: ShortcutDraft
     @Published var accessibilityTrusted = false
-    @Published var settingsTab: SettingsTab = .shortcuts
+    @Published var settingsTab: SettingsTab = .general
     @Published var pastePermissionVisible = false
+    @Published var permissions: [PermissionItem] = permissionItems(
+        accessibility: .denied,
+        pasteboard: .denied
+    )
+    @Published var launchAtLoginState: LaunchAtLoginState = .disabled
+    @Published var launchAtLoginError: String?
 
     let history: ClipboardHistoryStore
     let settingsPanes = SettingsCatalog.panes
@@ -35,6 +41,9 @@ final class AppModel: ObservableObject {
     var onCancelSettings: () -> Void = {}
     var onPromptAccessibility: () -> Void = {}
     var onOpenPasteboardSettings: () -> Void = {}
+    var onToggleLaunchAtLogin: (Bool) -> Void = { _ in }
+    var onOpenLoginItemsSettings: () -> Void = {}
+    var onRequestPermission: (PermissionKind) -> Void = { _ in }
     var onDismissPastePermission: (Bool) -> Void = { _ in }
     var perform: (SearchHit, Bool) -> Void = { _, _ in }
     var deleteClipboard: (ClipboardRecord) -> Void = { _ in }

@@ -12,18 +12,20 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            tabBar
+            SettingsTabBar(model: model, palette: palette)
             Group {
                 if model.settingsTab == .general {
-                    general
+                    SettingsGeneralPane(model: model)
                 } else {
                     shortcuts
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
-            actionBar
+            if model.settingsTab == .shortcuts {
+                actionBar
+            }
         }
-        .frame(width: 560, alignment: .top)
+        .frame(width: SettingsMetrics.width, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
         .background(palette.window)
         .background {
@@ -44,81 +46,61 @@ struct SettingsView: View {
         }
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            tabButton(.general, "일반", "gearshape")
-            tabButton(.shortcuts, "단축키", "keyboard")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(palette.separator).frame(height: 1)
-        }
-    }
-
-    private func tabButton(_ tab: AppModel.SettingsTab, _ title: String, _ symbol: String) -> some View {
-        SettingsTabButton(
-            title: title,
-            symbol: symbol,
-            selected: model.settingsTab == tab,
-            palette: palette
-        ) {
-            model.settingsTab = tab
-        }
-    }
-
-    private var general: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("sirchr")
-                .font(.system(size: 15, weight: .semibold))
-            Text("메뉴 막대에서 앱·시스템 설정 검색과 최근 클립보드 50개를 한 창에서 씁니다.")
-                .font(.system(size: 13))
-            Text("기록은 이 Mac에 저장되고, 가장 최근 50개만 남습니다. 이미지는 검색어로는 찾지 않고, 검색창을 비운 목록에서 미리보기로 찾습니다.")
-                .font(.system(size: 13))
-                .foregroundStyle(palette.secondary)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("창 열기")
-                            .font(.system(size: 13))
-                        Text("앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요")
-                            .font(.system(size: 11))
-                            .foregroundStyle(palette.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSectionHeader(title: "단축키", palette: palette)
+            SettingsCard(palette: palette) {
+                VStack(spacing: 0) {
+                    shortcutRow
+                    if showsShortcutNote {
+                        noteView
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 12)
                     }
-                    Spacer(minLength: 12)
-                    recorder
-                }
-                .padding(12)
-                if showsShortcutNote {
-                    noteView
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
+                    Divider()
+                    shortcutFooter
                 }
             }
-            .background(palette.subtle)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            HStack {
-                Text("기본값: \(KeyShortcut.defaultOpen.inlineName)")
+        }
+        .padding(.horizontal, SettingsMetrics.pageInset)
+        .padding(.top, 16)
+        .padding(.bottom, SettingsMetrics.pageInset)
+    }
+
+    private var shortcutRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("창 열기")
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.text)
+                Text("앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondary)
-                Spacer()
-                Button("기본값으로 되돌리기") {
-                    model.updateDraft { $0.restoreDefault() }
-                }
-                .buttonStyle(SirchrPlainButton(primary: false, palette: palette))
-                .disabled(!model.shortcutDraft.canRestoreDefault)
-                .opacity(model.shortcutDraft.canRestoreDefault ? 1 : 0.4)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 12)
+            recorder
         }
-        .padding(24)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var shortcutFooter: some View {
+        HStack(spacing: 12) {
+            Text("기본값: \(KeyShortcut.defaultOpen.inlineName)")
+                .font(.system(size: 11))
+                .foregroundStyle(palette.secondary)
+            Spacer(minLength: 12)
+            Button("초기화") {
+                model.updateDraft { $0.restoreDefault() }
+            }
+            .buttonStyle(SirchrPlainButton(primary: false, palette: palette))
+            .disabled(!model.shortcutDraft.canRestoreDefault)
+            .opacity(model.shortcutDraft.canRestoreDefault ? 1 : 0.4)
+            .accessibilityLabel("기본값으로 되돌리기")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     private var recorder: some View {
@@ -239,13 +221,19 @@ struct SettingsView: View {
                 }
             }
             if let warning = model.accessibilityWarning {
-                noteLine(warning, color: palette.warningText, systemImage: "exclamationmark.triangle.fill")
-                Button("손쉬운 사용 허용") {
-                    model.onPromptAccessibility()
+                VStack(alignment: .leading, spacing: 6) {
+                    noteLine(warning, color: palette.warningText, systemImage: "exclamationmark.triangle.fill")
+                    Button("손쉬운 사용 허용") {
+                        model.onPromptAccessibility()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.accent)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11))
-                .foregroundStyle(palette.accent)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.warningBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -326,44 +314,6 @@ private extension RecorderPhase {
     var isInvalid: Bool {
         if case .invalid = self { return true }
         return false
-    }
-}
-
-private struct SettingsTabButton: View {
-    var title: String
-    var symbol: String
-    var selected: Bool
-    var palette: Palette
-    var action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 20, height: 20)
-                    .foregroundStyle(selected ? palette.accent : palette.secondary)
-                Text(title)
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.text)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .frame(minWidth: 64, minHeight: 44)
-            .background(fill)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var fill: Color {
-        if selected { return palette.hover }
-        if hovered { return palette.subtle }
-        return .clear
     }
 }
 

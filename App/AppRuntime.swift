@@ -13,6 +13,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private let model = AppModel.shared
     private let hotkeys = HotkeyCenter()
+    private let launchAtLogin = LaunchAtLoginController()
     private let monitor: PasteboardMonitor
     private let searchPanel: SearchPanel
     private let settingsWindow: NSWindow
@@ -40,13 +41,14 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer: false
         )
         settingsWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 240),
+            contentRect: NSRect(x: 0, y: 0, width: SettingsMetrics.width, height: 240),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         super.init()
         AppRuntime.shared = self
+        refreshSettingsStatus()
         configureSearchPanel()
         configureSettingsWindow()
         wireModel()
@@ -101,8 +103,8 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func openSettings() {
         closeSearch(returnFocus: false)
-        model.accessibilityTrusted = Accessibility.isTrusted
-        model.settingsTab = .shortcuts
+        model.settingsTab = .general
+        refreshSettingsStatus()
         settingsWindow.contentView?.layoutSubtreeIfNeeded()
         applySettingsHeight(currentSettingsHeight())
         settingsWindow.center()
@@ -112,12 +114,17 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func promptAccessibility() {
         hotkeys.promptAccessibility()
-        model.accessibilityTrusted = Accessibility.isTrusted
+        refreshSettingsStatus()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === settingsWindow else { return true }
         return attemptCloseSettings()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        refreshSettingsStatus()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -181,8 +188,9 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let height = ceil(measured)
         guard height > 1 else { return }
         let content = settingsWindow.contentRect(forFrameRect: settingsWindow.frame)
-        guard abs(content.height - height) > 0.5 || abs(content.width - 560) > 0.5 else { return }
-        let next = NSSize(width: 560, height: height)
+        let width = SettingsMetrics.width
+        guard abs(content.height - height) > 0.5 || abs(content.width - width) > 0.5 else { return }
+        let next = NSSize(width: width, height: height)
         if settingsWindow.isVisible {
             var frame = settingsWindow.frameRect(forContentRect: NSRect(origin: .zero, size: next))
             frame.origin.x = settingsWindow.frame.origin.x
@@ -219,6 +227,15 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onPromptAccessibility = { [weak self] in
             self?.promptAccessibility()
+        }
+        model.onToggleLaunchAtLogin = { [weak self] enabled in
+            self?.setLaunchAtLogin(enabled)
+        }
+        model.onOpenLoginItemsSettings = { [weak self] in
+            self?.launchAtLogin.openSystemSettingsLoginItems()
+        }
+        model.onRequestPermission = { [weak self] kind in
+            self?.requestPermission(kind)
         }
         model.onOpenPasteboardSettings = {
             PasteService.open(urlString: SystemLinks.pasteboardPrivacy)
@@ -525,13 +542,56 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refreshTrust() {
+        refreshSettingsStatus()
+        guard hotkeys.retryPendingChord() else { return }
+        model.accessibilityTrusted = true
+        refreshSettingsStatus()
+    }
+
+    private func refreshSettingsStatus() {
         let trusted = Accessibility.isTrusted
         if model.accessibilityTrusted != trusted {
             model.accessibilityTrusted = trusted
         }
-        if hotkeys.retryPendingChord() {
-            model.accessibilityTrusted = true
+        let permissions = PermissionStatus.current()
+        if model.permissions != permissions {
+            model.permissions = permissions
         }
+        let launch = launchAtLogin.currentState()
+        if model.launchAtLoginState != launch {
+            model.launchAtLoginState = launch
+            model.launchAtLoginError = nil
+        }
+        if case .unavailable(let message) = launch, model.launchAtLoginError == nil {
+            model.launchAtLoginError = message
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        let state = launchAtLogin.setEnabled(enabled)
+        guard case .unavailable(let message) = state else {
+            model.launchAtLoginState = state
+            model.launchAtLoginError = nil
+            return
+        }
+        let live = launchAtLogin.currentState()
+        model.launchAtLoginState = live
+        if case .requiresApproval = live {
+            model.launchAtLoginError = nil
+        } else {
+            model.launchAtLoginError = message
+        }
+    }
+
+    private func requestPermission(_ kind: PermissionKind) {
+        switch kind {
+        case .accessibility:
+            hotkeys.promptAccessibility()
+            PasteService.open(urlString: SystemLinks.accessibilityPrivacy)
+        case .pasteboard:
+            PasteService.open(urlString: SystemLinks.pasteboardPrivacy)
+        }
+        refreshSettingsStatus()
     }
 
     private func keyModifiers(_ event: NSEvent) -> KeyModifiers {
