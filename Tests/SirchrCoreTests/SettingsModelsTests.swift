@@ -48,10 +48,7 @@ final class SettingsModelsTests: XCTestCase {
     func testLaunchServiceStatusMapsOntoSettingsState() {
         XCTAssertEqual(launchAtLoginState(from: .enabled), .enabled)
         XCTAssertEqual(launchAtLoginState(from: .notRegistered), .disabled)
+        XCTAssertEqual(launchAtLoginState(from: .notFound), .disabled)
         XCTAssertEqual(launchAtLoginState(from: .requiresApproval), .requiresApproval)
-        XCTAssertEqual(
-            launchAtLoginState(from: .notFound),
-            .unavailable("로그인 항목으로 등록할 수 있는 앱 번들이 아니에요")
-        )
     }
 }

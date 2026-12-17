@@ -150,7 +150,7 @@ struct SettingsGeneralPane: View {
                     Text("로그인 시 자동 실행")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.text)
-                    Text("Mac에 로그인하면 sirchr를 함께 켭니다.")
+                    Text("Mac에 로그인하면 sirchr를 함께 켭니다")
                         .font(.system(size: 11))
                         .foregroundStyle(palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)

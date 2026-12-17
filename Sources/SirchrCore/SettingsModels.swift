@@ -85,11 +85,9 @@ public func launchAtLoginState(from status: LaunchServiceStatus) -> LaunchAtLogi
     switch status {
     case .enabled:
         return .enabled
-    case .notRegistered:
+    case .notRegistered, .notFound:
         return .disabled
     case .requiresApproval:
         return .requiresApproval
-    case .notFound:
-        return .unavailable("로그인 항목으로 등록할 수 있는 앱 번들이 아니에요")
     }
 }

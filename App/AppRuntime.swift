@@ -76,8 +76,10 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             hotkeys.promptAccessibility()
         }
         installMonitors()
-        trustTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            self?.refreshTrust()
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
+            Task { @MainActor in
+                AppRuntime.shared?.refreshTrust()
+            }
         }
     }
 
