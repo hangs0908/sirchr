@@ -61,27 +61,36 @@ The default ⌥Space works without Accessibility. The window still opens from th
 
 ## Settings window
 
-Title `설정`, 560 pt wide. Tabs `일반` and `단축키`. The shortcut tab is the one the mockup specifies. One recorder, label `창 열기`, subtitle `앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요`. Tag `기본값: ⌥Space`.
+Title `설정`, 560 pt wide, height follows the selected tab. Opens on `일반`. A centered pill switches `일반` and `단축키`.
+
+`일반` has two cards and no save bar. `일반` card: `로그인 시 자동 실행` with a switch (`SMAppService.mainApp`). If the system needs approval, the row adds `시스템 설정 > 로그인 항목에서 sirchr를 허용해 주세요.` and `로그인 항목 열기`. A failed register or unregister shows the error under the row and leaves the switch on the live status. `권한` card lists only the two permissions the app uses, split by a divider:
+
+- `손쉬운 사용` (required). Detail: `두 키 단축키와 바로 붙여넣기(⌥↵)에 필요합니다`. Granted shows a green `허용됨` that opens Accessibility privacy. Denied shows `허용하기`, which prompts with `AXTrustedCheckOptionPrompt` and opens that pane.
+- `클립보드 접근` with a `선택` badge. Detail: `복사한 텍스트와 이미지를 자동으로 기록합니다`. Denied only when macOS 15.4+ pasteboard access is `.alwaysDeny`; otherwise the row says `허용됨`. Denied shows `설정 열기`, which opens pasteboard privacy. Granted opens the same pane.
+
+Screen Recording, Input Monitoring, and Menu Bar Layout Access are not shown. Status refreshes when the window opens, when it becomes key, and on the 1.5s timer.
+
+`단축키` uses the same card. One recorder, label `창 열기`, subtitle `앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요`. Footer: `기본값: ⌥Space` and `초기화` (VoiceOver: `기본값으로 되돌리기`). A missing Accessibility grant for a two-key draft is an inline warning banner. `취소` / `저장` sit on this tab only.
 
 Click the recorder, or focus it and press Space or Return, to record. Recording suspends the live shortcut. The recorder shows `단축키를 누르세요`. Status line: `Esc 취소 · ⌫ 지우기`. Esc restores the previous draft. Delete with no ⌘ ⌥ ⌃ clears the shortcut. A key with no ⌘, ⌥, or ⌃ ends recording and shows that key plus `⌘, ⌥, ⌃ 중 하나 이상을 함께 눌러 주세요`. A chord is committed on the first key-up, so the keys have to overlap.
 
 | Mockup state | What you see | How to reach it |
 |---|---|---|
-| 1. Default | Recorder shows ⌥ Space. No red error. 되돌리기 and 저장 disabled. No yellow note. A yellow note appears only if a two-key shortcut is saved and Accessibility is missing | Open Settings before changing anything |
+| 1. Default | Recorder shows ⌥ Space. No red error. 초기화 and 저장 disabled. No yellow note. A yellow note appears only if a two-key shortcut is saved and Accessibility is missing | Open Settings before changing anything |
 | 2. Hover | Recorder background is the hover color | Pointer over the recorder |
 | 3. Focus | 3 pt accent ring | Tab to the recorder |
-| 4. Recording | Accent border, `단축키를 누르세요`, blinking caret. Both buttons under the recorder stay disabled | Click the recorder |
-| 5. Changed | Example in the mockup is ⌃⌥Space. Status `저장하지 않은 변경 사항`. 저장 and 되돌리기 enabled | Record a shortcut that is not the saved one and not a known system shortcut |
+| 4. Recording | Accent border, `단축키를 누르세요`, blinking caret. 초기화 and 저장 stay disabled | Click the recorder |
+| 5. Changed | Example in the mockup is ⌃⌥Space. Status `저장하지 않은 변경 사항`. 저장 and 초기화 enabled | Record a shortcut that is not the saved one and not a known system shortcut |
 | 6. System conflict | Red border. `⌘Space는 Spotlight 검색에 쓰이고 있어요. 다른 조합을 눌러 주세요.` 저장 disabled | Record ⌘Space, or ⌥⌘Space (Finder Spotlight), or ⌘S (Save) |
 | 7. Other app | Red border. `⌃⌥Space는 다른 앱이 이미 쓰고 있어요…` 저장 disabled | Save a one-key shortcut and have `RegisterEventHotKey` return -9878. Two-key chords cannot detect this |
-| 8. Missing modifier | Recorder shows the bare key, for example V. Red message about ⌘, ⌥, ⌃. 저장 disabled, 되돌리기 enabled | While recording, press a letter with no ⌘, ⌥, or ⌃ |
-| 9. Restore default | Recorder returns to ⌥Space. Status `기본값으로 되돌렸어요. 저장하면 적용돼요` | From a saved non-default shortcut, click `기본값으로 되돌리기`, then 저장 to apply |
+| 8. Missing modifier | Recorder shows the bare key, for example V. Red message about ⌘, ⌥, ⌃. 저장 disabled, 초기화 enabled | While recording, press a letter with no ⌘, ⌥, or ⌃ |
+| 9. Restore default | Recorder returns to ⌥Space. Status `기본값으로 되돌렸어요. 저장하면 적용돼요` | From a saved non-default shortcut, click `초기화`, then 저장 to apply |
 | 10. Unsaved sheet | `변경한 단축키를 저장할까요?` / `저장하지 않으면 바꾼 내용이 사라져요.` Buttons `계속 편집`, `저장 안 함`, `저장` | With a dirty draft, press Esc, click 취소, or close the window |
 | 11. Cleared | Recorder says `없음`. Info: `단축키 없이 두면 메뉴 막대 아이콘으로만 열 수 있어요` | While recording, press Delete. Save |
 
 A system-shortcut match is a blocking error, not a yellow warning. The old yellow Finder warning does not appear for ⌥Space.
 
-일반 only describes the app: one window, 50 clipboard items, images found by clearing the search.
+`일반` does not describe the product. Login and permission rows update immediately. Shortcut edits still need `저장`.
 
 ## Menu bar
 

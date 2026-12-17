@@ -12,6 +12,7 @@ struct Palette {
     var danger: Color
     var warningBackground: Color
     var warningText: Color
+    var positive: Color
     var border: Color
     var separator: Color
     var recording: Color
@@ -32,6 +33,7 @@ struct Palette {
         danger: Color(hex: 0xB3261E),
         warningBackground: Color(hex: 0xFFF4D6),
         warningText: Color(hex: 0x6B4A00),
+        positive: Color(hex: 0x0D7A32),
         border: Color(hex: 0x76767B),
         separator: Color.black.opacity(0.12),
         recording: Color(hex: 0xEAF2FC)
@@ -49,6 +51,7 @@ struct Palette {
         danger: Color(hex: 0xFF6961),
         warningBackground: Color(hex: 0x3D3216),
         warningText: Color(hex: 0xFFD60A),
+        positive: Color(hex: 0x30D158),
         border: Color(hex: 0x8E8E93),
         separator: Color.white.opacity(0.14),
         recording: Color(hex: 0x16304F)
