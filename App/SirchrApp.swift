@@ -18,10 +18,10 @@ struct SirchrApp: App {
 }
 
 private enum MenuBarIcon {
-    // Width is 18 pt. Height follows the bitmap aspect ratio, so the wide window stays wide.
-    // MenuBarIcon.png is the @2x canvas. MenuBarIcon18.png is the @1x canvas.
+    // Width is 25 pt. Height follows the bitmap aspect ratio, so the wide window stays wide.
+    // MenuBarIcon.png is the @2x canvas (50×50). MenuBarIcon18.png is the @1x canvas (25×25).
     static let image: NSImage = {
-        let image = NSImage(size: NSSize(width: 18, height: 18))
+        let image = NSImage(size: NSSize(width: 25, height: 25))
         addRepresentation(named: "MenuBarIcon18", to: image)
         addRepresentation(named: "MenuBarIcon", to: image)
         if let rep = image.representations.first {
@@ -39,7 +39,7 @@ private enum MenuBarIcon {
         }
         let pixelsWide = CGFloat(max(rep.pixelsWide, 1))
         let pixelsHigh = CGFloat(max(rep.pixelsHigh, 1))
-        rep.size = NSSize(width: 18, height: 18 * pixelsHigh / pixelsWide)
+        rep.size = NSSize(width: 25, height: 25 * pixelsHigh / pixelsWide)
         image.addRepresentation(rep)
     }
 }
