@@ -18,21 +18,28 @@ struct SirchrApp: App {
 }
 
 private enum MenuBarIcon {
-    // 18 pt template glyph. MenuBarIcon.png is 36×36 (@2x). MenuBarIcon18.png is 18×18.
+    // Width is 18 pt. Height follows the bitmap aspect ratio, so the wide window stays wide.
+    // MenuBarIcon.png is the @2x canvas. MenuBarIcon18.png is the @1x canvas.
     static let image: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18))
         addRepresentation(named: "MenuBarIcon18", to: image)
         addRepresentation(named: "MenuBarIcon", to: image)
+        if let rep = image.representations.first {
+            image.size = rep.size
+        }
         image.isTemplate = true
         return image
     }()
 
     private static func addRepresentation(named name: String, to image: NSImage) {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
-              let rep = NSBitmapImageRep(contentsOf: url) else {
+              let data = try? Data(contentsOf: url),
+              let rep = NSBitmapImageRep(data: data) else {
             return
         }
-        rep.size = NSSize(width: 18, height: 18)
+        let pixelsWide = CGFloat(max(rep.pixelsWide, 1))
+        let pixelsHigh = CGFloat(max(rep.pixelsHigh, 1))
+        rep.size = NSSize(width: 18, height: 18 * pixelsHigh / pixelsWide)
         image.addRepresentation(rep)
     }
 }
