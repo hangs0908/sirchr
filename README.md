@@ -1,12 +1,136 @@
-# sirchr
+<p align="center">
+  <img src="AppIcon/icon_1024x1024.png" width="128" alt="sirchr 아이콘" />
+</p>
 
-macOS menu-bar app. One global shortcut opens one window. The window searches apps and System Settings panes, and it keeps the last 50 clipboard items (text and images). The interface is Korean. The default shortcut is Option+Space (⌥Space), and it can be changed in Settings.
+<h1 align="center">sirchr</h1>
 
-The approved layout and copy are in [DESIGN.md](DESIGN.md), [design/unified-mockup.html](design/unified-mockup.html), and [design/settings-mockup.html](design/settings-mockup.html). How each screen is reached is in [.cursor/skills/sirchr-feature-map/SKILL.md](.cursor/skills/sirchr-feature-map/SKILL.md). What was checked about permissions and shortcuts, and what was not run on a Mac, is in [docs/platform-findings.md](docs/platform-findings.md).
+<p align="center">
+  단축키 하나로 앱·시스템 설정 검색과 클립보드 기록을 함께 쓰는 macOS 메뉴 막대 앱이에요.
+</p>
 
-## Build on a Mac
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B-blue" alt="macOS 13 이상" />
+  <img src="https://img.shields.io/badge/Swift-5.9-orange" alt="Swift 5.9" />
+  <img src="https://img.shields.io/badge/UI-한국어-informational" alt="한국어 UI" />
+</p>
 
-Requires macOS 13 or later.
+<p align="center">
+  <img src="docs/search-recent.png" width="780" alt="검색 창에서 최근 클립보드와 미리보기를 보는 화면" />
+</p>
+
+sirchr는 메뉴 막대에 머물다가, 기본 단축키 **⌥Space**를 누르면 창 하나를 열어요. 검색어가 비어 있으면 최근에 복사한 글과 이미지가 보이고, 이름을 입력하면 앱과 시스템 설정, 클립보드 글을 한곳에서 찾아요. 화면 문구는 한국어예요.
+
+레이아웃과 문구는 [DESIGN.md](DESIGN.md), [design/unified-mockup.html](design/unified-mockup.html), [design/settings-mockup.html](design/settings-mockup.html)에 있어요. 화면마다 어떻게 들어가는지는 [.cursor/skills/sirchr-feature-map/SKILL.md](.cursor/skills/sirchr-feature-map/SKILL.md)에 정리되어 있어요.
+
+## 이렇게 써요
+
+1. **⌥Space**를 누르거나 메뉴 막대 아이콘에서 **sirchr 열기**를 골라요. 창은 화면 가운데 위쪽에 떠요.
+2. 검색어가 없으면 **최근 클립보드**가 보여요. ↑↓로 고르고, 오른쪽에서 글 전문이나 이미지를 확인해요.
+3. 글자를 입력하면 **앱 → 시스템 설정 → 클립보드 · 글 내용 일치** 순서로 결과가 나와요.
+4. 클립보드 항목은 **↵**로 다시 복사하고, **⌥↵**로 이전에 쓰던 앱에 붙여넣어요. 앱이나 설정 항목은 **↵**로 열어요.
+5. 입력어가 있으면 **Esc**가 먼저 검색어를 지우고, 비어 있으면 창을 닫아요. 창 밖을 클릭해도 닫혀요.
+
+메뉴 막대 아이콘은 손쉬운 사용 권한 없이도 창을 열어요. 기본 단축키 ⌥Space도 키 하나라서 그 권한 없이 동작해요.
+
+## 검색 창
+
+검색창 오른쪽에서 범위를 바꿀 수 있어요. **전체 ⌘1**, **클립보드 ⌘2**, **앱·설정 ⌘3**이에요. Tab은 검색창과 범위 버튼 사이를 옮겨요.
+
+| 검색어 | 보이는 목록 | 미리보기 |
+|---|---|---|
+| 비어 있음, 전체 또는 클립보드 | 최근 클립보드. 글과 이미지, 최신순 | 선택한 글 전문 또는 이미지 |
+| 입력 중 | 앱, 시스템 설정, 클립보드 글. 빈 섹션은 숨겨요 | 앱·설정 정보, 또는 일치한 클립보드 글 |
+| ⌘3이고 검색어 없음 | `앱이나 설정을 찾아보세요` | 앱 목록을 미리 채우지 않아요 |
+| 결과가 없음 | `‘…’에 대한 결과가 없어요` | 이미지는 내용으로 검색되지 않는다는 안내 |
+
+<p align="center">
+  <img src="docs/search-results.png" width="780" alt="화면을 검색하면 앱, 시스템 설정, 클립보드 글이 함께 나오는 화면" />
+</p>
+
+이미지는 내용으로 검색되지 않아요. 검색어를 지운 최근 목록에서 작은 썸네일과 오른쪽 미리보기로 찾아요. 입력 중 목록 아래에는 `이미지는 내용으로 검색되지 않아요. 검색어를 지우면(esc) 최근 목록에서 미리보기로 찾을 수 있어요.`가 보여요.
+
+<p align="center">
+  <img src="docs/search-image.png" width="780" alt="최근 클립보드에서 이미지를 고르고 미리보기를 보는 화면" />
+</p>
+
+하단 힌트는 고른 항목에 따라 바뀌어요. 클립보드 행에서는 **↵ 복사**, **⌥↵ 붙여넣기**가 보이고, 앱·설정 행에서는 **↵ 열기**가 보여요.
+
+## 클립보드 기록
+
+복사한 텍스트와 이미지를 자동으로 기록해요. 기록은 `~/Library/Application Support/sirchr`에 최신순으로 쌓여요.
+
+| | |
+|---|---|
+| **개수** | 고정하지 않은 항목은 최근 50개까지 남겨요. |
+| **고정** | 검색 창에서 클립보드 행을 고른 뒤 **⌘P**를 누르거나, 행을 오른쪽 클릭해 **고정** / **고정 해제**를 골라요. 고정한 행에는 핀이 보이고, 미리보기에는 `고정`이 붙어요. |
+| **남는 항목** | 고정한 항목은 고정하지 않은 기록이 50개를 넘어도 남고, 앱을 다시 켜도 유지돼요. |
+| **삭제** | **⌘⌫**는 선택한 클립보드 행을 지워요. 고정한 항목도 지울 수 있어요. 창은 닫히지 않아요. |
+| **기록 비우기** | 메뉴 막대의 **기록 비우기…**를 고르면 `기록을 비울까요?`를 물어요. 확인하면 고정하지 않은 기록과 그 이미지 파일을 지우고, 고정한 항목은 남겨요. |
+| **기록하지 않는 복사** | 암호 관리자 등이 붙이는 기록 금지 표시가 있으면 저장하지 않아요. 시스템 클립보드는 그대로라서 ⌘C와 ⌘V는 평소처럼 동작해요. |
+
+오른쪽 클릭 메뉴에는 고정만 있어요. 메뉴를 열거나 고른다고 항목이 복사되거나 창이 닫히지는 않아요. 앱·시스템 설정 행에는 이 메뉴가 없어요.
+
+아직 복사한 항목이 없으면 `아직 복사한 항목이 없어요`가 보여요.
+
+## 붙여넣기와 권한
+
+**⌥↵**나 ⌥클릭은 이전에 쓰던 앱에 바로 붙여넣어요. 이 동작에는 손쉬운 사용 권한이 필요해요. 권한이 없으면 복사는 되고 창은 그대로 있으며, `붙여넣기에는 손쉬운 사용 권한이 필요해요`라고 알려 줘요. 그때는 **↵**로 다시 복사한 뒤 직접 붙여넣으면 돼요.
+
+macOS 15.4 이상에서 클립보드 읽기가 막혀 있으면, 검색어가 비어 있을 때 `클립보드를 읽을 수 없어요`와 **시스템 설정 열기**가 보여요. 그때도 글자를 입력하면 앱과 시스템 설정은 찾을 수 있어요.
+
+설정에서 ⌘S Space처럼 키를 두 개 쓰는 단축키를 저장하면, 그 조합이 전역으로 동작하려면 손쉬운 사용 권한이 필요해요. 권한이 없어도 저장은 되고, 설정에 노란 안내가 보여요.
+
+## 설정
+
+**⌘,** 또는 메뉴 막대의 **설정…**으로 설정 창을 열어요. 검색 창은 닫혀요. 가운데 탭에서 **일반**과 **단축키**를 바꿔요.
+
+<p align="center">
+  <img src="docs/settings.png" width="560" alt="설정 창 일반 탭. 로그인 시 자동 실행과 권한 상태" />
+</p>
+
+| 탭 | 바꿀 수 있는 것 |
+|---|---|
+| **일반** | **로그인 시 자동 실행**. 권한 카드에는 sirchr가 쓰는 **손쉬운 사용**과 **클립보드 접근**만 보여요. 일반 탭은 바로 반영되고 저장 버튼이 없어요. |
+| **단축키** | 창을 여는 단축키 하나. 기본값은 **⌥Space**예요. 기록기를 누르고 새 키를 입력하면 돼요. **초기화**로 기본값으로 되돌리고, **저장**을 눌러야 적용돼요. |
+
+<p align="center">
+  <img src="docs/settings-shortcuts.png" width="560" alt="설정 창 단축키 탭. 창 열기 단축키가 Option Space로 표시됨" />
+</p>
+
+단축키를 기록할 때 Esc는 취소, ⌫는 지우기예요. 단축키를 비워 두면 메뉴 막대 아이콘으로만 창을 열 수 있어요. ⌘Space처럼 시스템이 쓰는 조합은 저장할 수 없어요. ⌘, ⌥, ⌃ 없이 키만 누르면 저장되지 않아요.
+
+## 단축키
+
+창을 여는 단축키만 전역이에요. 나머지 키는 검색 창이 열려 있을 때 동작해요.
+
+| 키 | 동작 |
+|---|---|
+| ⌥Space (기본, 설정에서 변경) | 검색 창 열기 / 닫기 |
+| 글자 입력 | 앱·시스템 설정과 클립보드 글 검색. 이미지는 빠짐 |
+| ↑ / ↓ | 목록 이동. 섹션을 넘어가요 |
+| ⌘1 / ⌘2 / ⌘3 | 범위: 전체 / 클립보드 / 앱·설정 |
+| Tab | 검색 입력과 범위 버튼 사이 이동 |
+| ↵ 또는 클릭 | 클립보드 항목은 다시 복사, 앱·설정은 열기 |
+| ⌥↵ 또는 ⌥클릭 | 클립보드 항목을 이전 앱에 붙여넣기 |
+| ⌘P | 선택한 클립보드 항목 고정 / 고정 해제 |
+| 클립보드 행 오른쪽 클릭 | 고정 또는 고정 해제 |
+| ⌘⌫ | 선택한 클립보드 항목 삭제 |
+| Esc | 입력어가 있으면 지우기, 없으면 창 닫기 |
+| ⌘, | 설정 열기 |
+
+## 메뉴 막대
+
+메뉴 막대 아이콘을 누르면 이런 항목이 나와요.
+
+- **sirchr 열기 (⌥Space)** — 단축키를 비우면 **sirchr 열기**만 보여요
+- **설정…**
+- **기록 비우기…** — 고정하지 않은 기록이 없으면 선택할 수 없어요
+- **손쉬운 사용 허용…** — 저장한 단축키가 키 두 개이고 권한이 없을 때만 보여요
+- **sirchr 종료**
+
+## 개발
+
+macOS 13 이상에서 빌드해요.
 
 ```sh
 swift test
@@ -15,24 +139,11 @@ bash Scripts/make-app.sh
 swiftlint --strict
 ```
 
-`Scripts/make-app.sh` writes `dist/sirchr.app`, copies `App/Info.plist` (`com.sirchr.app`, menu-bar agent), and signs it. If the keychain has the code-signing identity `Neat Local Development`, the script signs with that identity so the designated requirement stays `identifier "com.sirchr.app"` plus the leaf certificate. Rebuilding with the same certificate then keeps the Accessibility grant. `SIRCHR_CODESIGN_IDENTITY` overrides the identity name or SHA-1, and `SIRCHR_CODESIGN_KEYCHAIN` selects a keychain. If the identity is missing, the script ad-hoc signs so CI and machines without the certificate still package the app. Ad-hoc designated requirements are the cdhash, which changes when the bundle changes, so Accessibility does not carry over. Switching an installed ad-hoc build to the certificate requires granting Accessibility once more. The script also copies `AppIcon/AppIcon.icns` to `Contents/Resources` (`CFBundleIconFile` is `AppIcon`), plus `App/MenuBarIcon.png` (50×50, shown at 25 pt) and `App/MenuBarIcon18.png` (25×25) for the menu bar. The Finder artwork is `AppIcon/icon_1024x1024.png` (1024×1024, transparent outside the rounded square). That PNG is stored unchanged as the 1024 image in the icns file, and the smaller icns sizes are downscales of it. The menu-bar image is a separate white window outline with a caret and no background. It is a template image, so the menu bar tints it. GitHub Actions on `macos-latest` runs the tests, the release build, SwiftLint, and that script.
+`Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, 이 스크립트를 실행해요.
 
-The default shortcut is one key, so Carbon `RegisterEventHotKey` installs it without Accessibility (손쉬운 사용). A two-key shortcut saved in Settings, such as Command+S+Space, still needs Accessibility before that chord works. The menu-bar icon opens the window without that permission. Pasting into the previously focused app also needs Accessibility; without it, Return still copies the item back. Clipboard history is stored in `~/Library/Application Support/sirchr`, newest first. Unpinned items are capped at 50; pinned items stay when older unpinned items are dropped, and they stay after relaunch. Copies marked concealed, transient, or auto-generated are not recorded. The system pasteboard is left unchanged, so ⌘C and ⌘V still work.
+### 폴더
 
-If the saved shortcut is two keys and sirchr is trusted, the first key is held for up to 0.18 seconds. For Command+S+Space, if Space arrives in that window, both keys are swallowed and the window toggles, so the chord does not also Save. If it does not arrive, the keys are replayed, which delays Command-S and Command-Space by up to 0.18 seconds.
-
-## What this Linux checkout could run
-
-`Package.swift` compiles `SirchrCore` and the tests on Linux. The menu-bar target is inside `#if os(macOS)` because it imports AppKit and SwiftUI. On the machine where this was written (`Linux 6.12.115+ x86_64`, Swift 6.2.3):
-
-- `swift test` passed: 28 tests, 0 failures (`ChordTrackerTests` 7, `ClipboardHistoryTests` 8, `SearchEngineTests` 9, `ShortcutTests` 4).
-- `swift build -c release` completed and built `SirchrCore` only. It did not produce a `sirchr` executable.
-- SwiftLint 0.58.2 `--strict` reported 0 violations in 21 files.
-- `swiftc -typecheck App/SirchrApp.swift` failed with `no such module 'SwiftUI'`. Typechecking the AppKit files fails with `no such module 'AppKit'`. There is no MacOSX SDK here, so the app was not built, signed, or launched.
-
-## Layout
-
-- `App/` — menu-bar app, search window, settings recorder, hotkey, pasteboard
-- `AppIcon/` — bundle icon. `icon_1024x1024.png` is the source artwork, `AppIcon.icns` is what Finder shows
-- `Sources/SirchrCore/` — clipboard store, search, shortcut rules (the tested part)
-- `Tests/SirchrCoreTests/` — history cap, order, dedupe, persistence, and search grouping
+- `App/` — 메뉴 막대 앱, 검색 창, 설정, 단축키, 클립보드
+- `AppIcon/` — 앱 아이콘. `icon_1024x1024.png`가 원본이에요
+- `Sources/SirchrCore/` — 클립보드 저장, 검색, 단축키 규칙
+- `Tests/SirchrCoreTests/` — 기록 개수, 순서, 고정, 검색 묶음 테스트
