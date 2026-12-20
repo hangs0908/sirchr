@@ -63,6 +63,10 @@ If `NSPasteboard.accessBehavior` is `.alwaysDeny` (macOS 15.4+) and the query is
 
 The default ⌥Space works without Accessibility. The window still opens from the menu bar. A saved two-key chord does nothing until Accessibility is granted. Settings shows a yellow note, not a red error, and Save stays enabled. The menu gains `손쉬운 사용 허용…` while the saved shortcut uses two keys and trust is missing. The first launch prompts once, and only when that saved shortcut needs a tap.
 
+## First-run permission guide
+
+A titled window `권한 안내`, 560 pt wide, opens once on a fresh install. It walks the same two permissions as the Settings card, one at a time: `손쉬운 사용`, then `클립보드 접근`. Each step shows a short Korean reason, the live status `허용됨` or `아직 허용되지 않음`, and `허용하기`. Accessibility prompts and opens Accessibility privacy. Clipboard access opens pasteboard privacy. The user can `건너뛰기`, go `이전`, or close with `나중에 하기`, Esc, or the close button. The app stays usable without either grant. Finishing or closing writes `didFinishPermissionOnboarding` and the window does not open again by itself. An install that already has `openShortcut`, `didPromptAccessibility`, or the `Application Support/sirchr` folder is treated as an existing user and does not see the guide automatically. Reopen it from the menu item `권한 안내…` or the Settings general tab button `권한 안내 다시 보기`.
+
 ## Settings window
 
 Title `설정`, 560 pt wide, height follows the selected tab. Opens on `일반`. A centered pill switches `일반` and `단축키`.
@@ -94,12 +98,13 @@ Click the recorder, or focus it and press Space or Return, to record. Recording 
 
 A system-shortcut match is a blocking error, not a yellow warning. The old yellow Finder warning does not appear for ⌥Space.
 
-`일반` does not describe the product. Login and permission rows update immediately. Shortcut edits still need `저장`.
+`일반` does not describe the product. Login and permission rows update immediately. Shortcut edits still need `저장`. Under the permission card, `권한 안내 다시 보기` opens the first-run guide again.
 
 ## Menu bar
 
 - `sirchr 열기 (⌥Space)` or `sirchr 열기` when cleared
 - `설정…` (⌘,)
+- `권한 안내…` reopens the first-run permission guide
 - `기록 비우기…` asks `기록을 비울까요?`. Confirming removes unpinned history and their image files. Pinned items stay. The item is disabled when every row is pinned or the history is empty.
 - `손쉬운 사용 허용…` when the saved shortcut needs a tap and Accessibility is off
 - `sirchr 종료`
@@ -113,4 +118,5 @@ A system-shortcut match is a blocking error, not a yellow warning. The old yello
 - Shortcut validation and the system list: `Sources/SirchrCore/KeyShortcut.swift`, `SystemShortcutCatalog.swift`
 - Settings state machine: `Sources/SirchrCore/ShortcutDraft.swift`
 - Windows, keys, paste: `App/AppRuntime.swift`
+- First-run permission guide: `Sources/SirchrCore/PermissionOnboarding.swift`, `App/PermissionOnboardingView.swift`, `App/PermissionOnboardingWindow.swift`
 - Global shortcut install: `App/HotkeyCenter.swift`

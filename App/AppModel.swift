@@ -33,8 +33,10 @@ final class AppModel: ObservableObject {
     )
     @Published var launchAtLoginState: LaunchAtLoginState = .disabled
     @Published var launchAtLoginError: String?
+    @Published var permissionOnboarding = PermissionOnboardingDraft()
 
     let history: ClipboardHistoryStore
+    let historyDirectoryExistedAtLaunch: Bool
     let settingsPanes = SettingsCatalog.panes
     var previousApp: NSRunningApplication?
     @Published var recorderFocused = false
@@ -53,6 +55,10 @@ final class AppModel: ObservableObject {
     var clearHistory: () -> Void = {}
     var onBeginRecording: () -> Void = {}
     var onDiscardSettings: () -> Void = {}
+    var onPermissionOnboardingBack: () -> Void = {}
+    var onPermissionOnboardingContinue: () -> Void = {}
+    var onFinishPermissionOnboarding: () -> Void = {}
+    var onOpenPermissionOnboarding: () -> Void = {}
 
     enum FocusTarget {
         case query
@@ -65,6 +71,7 @@ final class AppModel: ObservableObject {
     }
 
     private init() {
+        historyDirectoryExistedAtLaunch = AppModel.clipboardDirectoryExists()
         let store = AppModel.openStore()
         history = store
         let saved = ShortcutDefaults.decode(UserDefaults.standard.data(forKey: Self.shortcutDefaultsKey))
@@ -136,11 +143,20 @@ final class AppModel: ObservableObject {
         shortcutDraft = draft
     }
 
-    private static func openStore() -> ClipboardHistoryStore {
+    static func clipboardDirectoryURL() -> URL {
         let manager = FileManager.default
         let base = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? manager.temporaryDirectory
-        let directory = base.appendingPathComponent("sirchr", isDirectory: true)
+        return base.appendingPathComponent("sirchr", isDirectory: true)
+    }
+
+    private static func clipboardDirectoryExists() -> Bool {
+        FileManager.default.fileExists(atPath: clipboardDirectoryURL().path)
+    }
+
+    private static func openStore() -> ClipboardHistoryStore {
+        let directory = clipboardDirectoryURL()
+        let manager = FileManager.default
         if let store = try? ClipboardHistoryStore(directory: directory) {
             return store
         }
