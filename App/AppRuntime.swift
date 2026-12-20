@@ -131,7 +131,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         guard (notification.object as? NSWindow) === searchPanel else { return }
-        guard !model.pastePermissionVisible else { return }
+        guard !model.pastePermissionVisible, !model.copyFailedVisible else { return }
         closeSearch(returnFocus: false)
     }
 
@@ -250,11 +250,15 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 PasteService.open(urlString: SystemLinks.accessibilityPrivacy)
             }
         }
+        model.onDismissCopyFailed = { [weak self] in
+            self?.model.copyFailedVisible = false
+        }
     }
 
     private func installMonitors() {
         localKeys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            self?.routeKey(event) ?? event
+            guard let self else { return event }
+            return self.routeKey(event)
         }
         localMouse = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             self?.noteMouse(event, outsideApp: false)
@@ -272,7 +276,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func noteMouse(_ event: NSEvent?, outsideApp: Bool) {
-        guard searchPanel.isVisible, !model.pastePermissionVisible else { return }
+        guard searchPanel.isVisible, !model.pastePermissionVisible, !model.copyFailedVisible else { return }
         if outsideApp {
             closeSearch(returnFocus: false)
             return
@@ -288,6 +292,12 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.pastePermissionVisible {
             if code == KeyCode.escape.rawValue || code == KeyCode.return.rawValue {
                 model.onDismissPastePermission(false)
+            }
+            return nil
+        }
+        if model.copyFailedVisible {
+            if code == KeyCode.escape.rawValue || code == KeyCode.return.rawValue {
+                model.onDismissCopyFailed()
             }
             return nil
         }
@@ -418,7 +428,10 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func copyClipboard(_ record: ClipboardRecord, paste: Bool) {
-        PasteService.write(record, history: model.history, monitor: monitor)
+        guard PasteService.write(record, history: model.history, monitor: monitor) else {
+            model.copyFailedVisible = true
+            return
+        }
         if paste && !Accessibility.isTrusted {
             model.pastePermissionVisible = true
             return

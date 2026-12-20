@@ -22,6 +22,7 @@ struct SearchRootView: View {
         .background(palette.window)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(pastePermission)
+        .overlay(copyFailed)
         .onAppear { queryFocused = true }
         .onChange(of: model.focusGeneration) { _ in
             queryFocused = true
@@ -104,7 +105,7 @@ struct SearchRootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.pastePermissionVisible {
+        if model.pastePermissionVisible || model.copyFailedVisible {
             Color.clear
         } else if let state = emptyState {
             stateView(state)
@@ -478,30 +479,47 @@ struct SearchRootView: View {
     }
 
     @ViewBuilder
+    private var copyFailed: some View {
+        if model.copyFailedVisible {
+            noticeCard(
+                title: "복사하지 못했어요",
+                detail: "이미지 데이터를 읽을 수 없어서 클립보드에 넣지 못했어요."
+            ) {
+                Button("확인") { model.onDismissCopyFailed() }
+                    .buttonStyle(SirchrPlainButton(primary: true, palette: palette))
+            }
+        }
+    }
+
+    @ViewBuilder
     private var pastePermission: some View {
         if model.pastePermissionVisible {
-            ZStack {
-                Color.black.opacity(0.12)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("붙여넣기에는 손쉬운 사용 권한이 필요해요")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("지금은 복사만 했어요. 손쉬운 사용을 허용하면 다음부터 이전 앱에 바로 붙여넣어요.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.secondary)
-                    HStack {
-                        Spacer()
-                        Button("확인") { model.onDismissPastePermission(false) }
-                            .buttonStyle(SirchrPlainButton(primary: false, palette: palette))
-                        Button("시스템 설정 열기") { model.onDismissPastePermission(true) }
-                            .buttonStyle(SirchrPlainButton(primary: true, palette: palette))
-                    }
-                }
-                .padding(20)
-                .frame(width: 360)
-                .background(palette.window)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .shadow(radius: 16)
+            noticeCard(
+                title: "붙여넣기에는 손쉬운 사용 권한이 필요해요",
+                detail: "지금은 복사만 했어요. 손쉬운 사용을 허용하면 다음부터 이전 앱에 바로 붙여넣어요."
+            ) {
+                Button("확인") { model.onDismissPastePermission(false) }
+                    .buttonStyle(SirchrPlainButton(primary: false, palette: palette))
+                Button("시스템 설정 열기") { model.onDismissPastePermission(true) }
+                    .buttonStyle(SirchrPlainButton(primary: true, palette: palette))
             }
+        }
+    }
+
+    private func noticeCard<Actions: View>(
+        title: String,
+        detail: String,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        ZStack {
+            Color.black.opacity(0.12)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 11)).foregroundStyle(palette.secondary)
+                HStack { Spacer(); actions() }
+            }
+            .padding(20).frame(width: 360).background(palette.window)
+            .clipShape(RoundedRectangle(cornerRadius: 10)).shadow(radius: 16)
         }
     }
 

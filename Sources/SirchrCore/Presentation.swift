@@ -22,7 +22,7 @@ public struct FooterModel: Equatable {
 
 public enum FooterBuilder {
     public static func make(query: String, hit: SearchHit?, resultEmpty: Bool) -> FooterModel {
-        let queryEmpty = query.isEmpty
+        let queryEmpty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if !queryEmpty && resultEmpty {
             return FooterModel(
                 primary: .none,
