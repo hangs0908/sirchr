@@ -375,6 +375,8 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if case .clipboard(let record) = model.selectedHit {
                 model.togglePin(record)
             }
+        case KeyCode.c.rawValue:
+            return SearchClipboardCopy.copyIfNeeded(model: model, panel: searchPanel)
         default:
             return false
         }

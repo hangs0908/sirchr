@@ -184,6 +184,10 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertEqual(EscapeRouting.action(for: ""), .close)
         XCTAssertEqual(EscapeRouting.action(for: "디"), .clearQuery)
         XCTAssertEqual(EscapeRouting.action(for: " "), .clearQuery)
+        XCTAssertTrue(ClipboardCopyRouting.copiesSelectedItem(selectedIsClipboard: true, queryHasSelection: false))
+        XCTAssertFalse(ClipboardCopyRouting.copiesSelectedItem(selectedIsClipboard: true, queryHasSelection: true))
+        XCTAssertFalse(ClipboardCopyRouting.copiesSelectedItem(selectedIsClipboard: false, queryHasSelection: false))
+        XCTAssertFalse(ClipboardCopyRouting.copiesSelectedItem(selectedIsClipboard: false, queryHasSelection: true))
 
         let clip = SearchHit.clipboard(textRecord("안녕", offset: 0))
         let app = SearchHit.app(diskUtility)

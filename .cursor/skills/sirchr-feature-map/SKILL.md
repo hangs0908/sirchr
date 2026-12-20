@@ -43,7 +43,7 @@ Typed query: sections in this order only, empty sections omitted: `앱`, `시스
 | 10. ⌘2 and empty | Full recent list, images included | ⌘2 and clear the field with Esc |
 | 11. Empty history | `아직 복사한 항목이 없어요` | First launch, or after every clipboard row was deleted with ⌘⌫ |
 
-Return or a click copies a clipboard row back to the pasteboard and closes the window. Option-Return or Option-click pastes it into the app that was focused before the window opened. On an app or Settings row, Return or a click opens it. Option-Return on those rows does nothing.
+Return or a click copies a clipboard row back to the pasteboard and closes the window. Command-C does the same when a clipboard row is selected and the search field has no selected text. If the search field has a selection, Command-C copies that text. On an app or Settings row, Command-C does not copy or open anything. Option-Return or Option-click pastes it into the app that was focused before the window opened. On an app or Settings row, Return or a click opens it. Option-Return on those rows does nothing. The footer still shows ↵ 복사 and does not add ⌘C.
 
 ⌘⌫ deletes the selected clipboard row and does not close the window. It still works while typing, and it deletes a pinned row too. The footer shows ⌘ ⌫ 삭제 only on the recent-clipboard list.
 
