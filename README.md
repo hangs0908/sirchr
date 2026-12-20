@@ -141,9 +141,13 @@ swiftlint --strict
 
 `Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, 이 스크립트를 실행해요.
 
+배포용 서명은 키체인에 `Developer ID Application` 인증서가 있을 때 `SIRCHR_CODESIGN_IDENTITY`로 그 identity를 지정하면 돼요. 이때 hardened runtime과 timestamp를 붙여 서명해요. 공증은 스크립트에 넣지 않았어요. 서명한 앱을 `ditto -c -k --keepParent dist/sirchr.app dist/sirchr.zip`으로 묶고, `xcrun notarytool submit`으로 올린 뒤 `xcrun stapler staple dist/sirchr.app`으로 티켓을 붙이면 돼요. 인증서, 개인키, 비밀번호, Apple 계정 정보는 저장소나 CI에 넣지 마세요.
+
 ### 폴더
 
 - `App/` — 메뉴 막대 앱, 검색 창, 설정, 단축키, 클립보드
 - `AppIcon/` — 앱 아이콘. `icon_1024x1024.png`가 원본이에요
 - `Sources/SirchrCore/` — 클립보드 저장, 검색, 단축키 규칙
 - `Tests/SirchrCoreTests/` — 기록 개수, 순서, 고정, 검색 묶음 테스트
+
+라이선스: MIT. Copyright (c) 2026 Hangjin (hangs0908). 자세한 내용은 [LICENSE](LICENSE)를 보세요.

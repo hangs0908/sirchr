@@ -325,4 +325,224 @@ final class ClipboardHistoryTests: XCTestCase {
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.first?.pinned, false)
     }
+
+    func testNewHistoryDirectoriesAndFilesAreOwnerOnly() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(try posixMode(directory), 0o700)
+        XCTAssertEqual(try posixMode(directory.appendingPathComponent("images")), 0o700)
+
+        _ = try store.addText("권한 글", sourceApp: "메모")
+        XCTAssertEqual(try posixMode(directory.appendingPathComponent("history.json")), 0o600)
+
+        let image = try store.addImage(
+            ImagePayload(data: Data([1, 2, 3, 4]), width: 1, height: 1, label: "권한 이미지"),
+            sourceApp: nil
+        )
+        let imageURL = try XCTUnwrap(store.imageURL(for: image))
+        XCTAssertEqual(try posixMode(imageURL), 0o600)
+    }
+
+    func testLaunchRepairsHistoryPermissionsWithoutChangingRecords() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let pinned = try store.addText("고정 유지", sourceApp: "메모", at: base)
+        try store.setPinned(true, id: pinned.id)
+        let image = try store.addImage(
+            ImagePayload(data: Data([9, 9, 9]), width: 2, height: 2, label: "남을 이미지"),
+            sourceApp: nil,
+            at: base.addingTimeInterval(1)
+        )
+        try store.setPinned(true, id: image.id)
+        let imageURL = try XCTUnwrap(store.imageURL(for: image))
+        let before = store.records
+
+        try setPOSIXMode(0o755, at: directory)
+        try setPOSIXMode(0o755, at: directory.appendingPathComponent("images"))
+        try setPOSIXMode(0o644, at: directory.appendingPathComponent("history.json"))
+        try setPOSIXMode(0o644, at: imageURL)
+        let unreadable = directory.appendingPathComponent("history.json.unreadable")
+        try Data("broken".utf8).write(to: unreadable)
+        try setPOSIXMode(0o644, at: unreadable)
+        let unreadableNumbered = directory.appendingPathComponent("history.json.unreadable-2")
+        try Data("broken-2".utf8).write(to: unreadableNumbered)
+        try setPOSIXMode(0o644, at: unreadableNumbered)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records, before)
+        XCTAssertEqual(reloaded.records.map(\.pinned), [true, true])
+        XCTAssertEqual(try Data(contentsOf: imageURL), Data([9, 9, 9]))
+        XCTAssertEqual(try posixMode(directory), 0o700)
+        XCTAssertEqual(try posixMode(directory.appendingPathComponent("images")), 0o700)
+        XCTAssertEqual(try posixMode(directory.appendingPathComponent("history.json")), 0o600)
+        XCTAssertEqual(try posixMode(imageURL), 0o600)
+        XCTAssertEqual(try posixMode(unreadable), 0o600)
+        XCTAssertEqual(try posixMode(unreadableNumbered), 0o600)
+        XCTAssertEqual(try String(contentsOf: unreadable, encoding: .utf8), "broken")
+    }
+
+    func testCorruptHistoryRepairKeepsUnreadableFileOwnerOnly() throws {
+        _ = try ClipboardHistoryStore(directory: directory)
+        try Data("not json".utf8).write(to: directory.appendingPathComponent("history.json"))
+        try setPOSIXMode(0o644, at: directory.appendingPathComponent("history.json"))
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertTrue(reloaded.records.isEmpty)
+        let unreadable = directory.appendingPathComponent("history.json.unreadable")
+        XCTAssertEqual(try String(contentsOf: unreadable, encoding: .utf8), "not json")
+        XCTAssertEqual(try posixMode(unreadable), 0o600)
+        XCTAssertEqual(try posixMode(directory), 0o700)
+    }
+
+    func testValidImageFileStillLoadsCopiesAndDeletes() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let bytes = Data([5, 4, 3, 2, 1])
+        let image = try store.addImage(
+            ImagePayload(data: bytes, width: 3, height: 3, label: "정상 이미지"),
+            sourceApp: nil
+        )
+        XCTAssertEqual(image.imageFile, "\(image.id.uuidString).bin")
+        let url = try XCTUnwrap(store.imageURL(for: image))
+        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "images")
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        let loaded = try XCTUnwrap(reloaded.records.first)
+        let loadedURL = try XCTUnwrap(reloaded.imageURL(for: loaded))
+        XCTAssertEqual(try Data(contentsOf: loadedURL), bytes)
+
+        try reloaded.remove(id: loaded.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: loadedURL.path))
+        XCTAssertTrue(reloaded.records.isEmpty)
+    }
+
+    func testInvalidImageFileIsNotReadDeletedOrCopied() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let images = directory.appendingPathComponent("images", isDirectory: true)
+        try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+
+        let outside = directory.appendingPathComponent("outside-secret.bin")
+        try Data("outside-secret".utf8).write(to: outside)
+        let nested = images.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let nestedFile = nested.appendingPathComponent("secret.bin")
+        try Data("nested-secret".utf8).write(to: nestedFile)
+        let absolute = directory.appendingPathComponent("absolute-secret.bin")
+        try Data("absolute-secret".utf8).write(to: absolute)
+
+        let validID = UUID()
+        let validName = "\(validID.uuidString).bin"
+        let validBytes = Data([8, 8, 8])
+        try validBytes.write(to: images.appendingPathComponent(validName))
+
+        let traversalID = UUID()
+        let absoluteID = UUID()
+        let nestedID = UUID()
+        let plainID = UUID()
+        let json = """
+        {
+          "records" : [
+            {
+              "byteCount" : 3,
+              "copiedAt" : 1700000004000,
+              "id" : "\(validID.uuidString)",
+              "imageFile" : "\(validName)",
+              "imageHash" : "valid",
+              "kind" : "image",
+              "pinned" : true,
+              "text" : "정상"
+            },
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000003000,
+              "id" : "\(traversalID.uuidString)",
+              "imageFile" : "../outside-secret.bin",
+              "imageHash" : "bad-traversal",
+              "kind" : "image",
+              "pinned" : true,
+              "text" : "상위경로"
+            },
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000002000,
+              "id" : "\(absoluteID.uuidString)",
+              "imageFile" : "\(absolute.path)",
+              "imageHash" : "bad-absolute",
+              "kind" : "image",
+              "pinned" : false,
+              "text" : "절대경로"
+            },
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000001000,
+              "id" : "\(nestedID.uuidString)",
+              "imageFile" : "nested/secret.bin",
+              "imageHash" : "bad-nested",
+              "kind" : "image",
+              "pinned" : false,
+              "text" : "중첩경로"
+            },
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000000000,
+              "id" : "\(plainID.uuidString)",
+              "imageFile" : "abc.bin",
+              "imageHash" : "bad-name",
+              "kind" : "image",
+              "pinned" : false,
+              "text" : "잘못된이름"
+            }
+          ]
+        }
+        """
+        try Data(json.utf8).write(to: directory.appendingPathComponent("history.json"))
+
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.count, 5)
+        XCTAssertEqual(store.records.filter(\.pinned).count, 2)
+
+        let valid = try XCTUnwrap(store.records.first { $0.id == validID })
+        let validURL = try XCTUnwrap(store.imageURL(for: valid))
+        XCTAssertEqual(try Data(contentsOf: validURL), validBytes)
+
+        for id in [traversalID, absoluteID, nestedID, plainID] {
+            let record = try XCTUnwrap(store.records.first { $0.id == id })
+            XCTAssertNil(store.imageURL(for: record))
+        }
+
+        try store.remove(id: traversalID)
+        try store.remove(id: absoluteID)
+        try store.remove(id: nestedID)
+        try store.remove(id: plainID)
+
+        XCTAssertEqual(try Data(contentsOf: outside), Data("outside-secret".utf8))
+        XCTAssertEqual(try Data(contentsOf: nestedFile), Data("nested-secret".utf8))
+        XCTAssertEqual(try Data(contentsOf: absolute), Data("absolute-secret".utf8))
+        XCTAssertEqual(store.records.map(\.id), [validID])
+        XCTAssertEqual(try Data(contentsOf: validURL), validBytes)
+
+        try store.remove(id: validID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: validURL.path))
+    }
+
+    func testStoredImageFileNameRejectsPathsAndAcceptsUUIDBin() {
+        let id = UUID()
+        XCTAssertTrue(HistoryStorage.isStoredImageFileName("\(id.uuidString).bin"))
+        XCTAssertTrue(HistoryStorage.isStoredImageFileName("\(id.uuidString.lowercased()).bin"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName("../\(id.uuidString).bin"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName("/tmp/\(id.uuidString).bin"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName("nested/\(id.uuidString).bin"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName("abc.bin"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName("\(id.uuidString).png"))
+        XCTAssertFalse(HistoryStorage.isStoredImageFileName(id.uuidString))
+    }
+
+    private func posixMode(_ url: URL) throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        let value = try XCTUnwrap(attributes[.posixPermissions] as? NSNumber)
+        return value.intValue & 0o777
+    }
+
+    private func setPOSIXMode(_ mode: Int, at url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    }
 }
