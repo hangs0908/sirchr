@@ -134,6 +134,14 @@ struct SettingsView: View {
             .focused($recorderFocused)
             .onHover { recorderHovered = $0 }
             .accessibilityLabel("창 열기 단축키")
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        model.onBeginRecording()
+                    }
+                    .onHover { recorderHovered = $0 }
+            }
             if showClear {
                 Button {
                     model.updateDraft { $0.clear() }
