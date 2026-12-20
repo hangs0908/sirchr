@@ -344,11 +344,13 @@ final class ClipboardHistoryTests: XCTestCase {
 
     func testLaunchRepairsHistoryPermissionsWithoutChangingRecords() throws {
         let store = try ClipboardHistoryStore(directory: directory)
-        let pinned = try store.addText("고정 유지", sourceApp: "메모")
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let pinned = try store.addText("고정 유지", sourceApp: "메모", at: base)
         try store.setPinned(true, id: pinned.id)
         let image = try store.addImage(
             ImagePayload(data: Data([9, 9, 9]), width: 2, height: 2, label: "남을 이미지"),
-            sourceApp: nil
+            sourceApp: nil,
+            at: base.addingTimeInterval(1)
         )
         try store.setPinned(true, id: image.id)
         let imageURL = try XCTUnwrap(store.imageURL(for: image))
