@@ -217,17 +217,8 @@ struct SearchRootView: View {
         .overlay(selectionRing(selected: selected))
         .contentShape(Rectangle())
         .onHover { hoveredID = $0 ? hit.id : (hoveredID == hit.id ? nil : hoveredID) }
-        .onTapGesture {
-            let paste = NSEvent.modifierFlags.contains(.option)
-            if let index = model.result.hits.firstIndex(where: { $0.id == hit.id }) {
-                model.selection = index
-            }
-            if paste {
-                if case .clipboard = hit { model.perform(hit, true) }
-            } else {
-                model.perform(hit, false)
-            }
-        }
+        .onTapGesture { activateSearchHit(hit, model: model) }
+        .modifier(ClipboardPinMenu(hit: hit, model: model))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .id(hit.id)
