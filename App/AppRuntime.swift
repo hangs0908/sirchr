@@ -547,7 +547,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @discardableResult
-    private func attemptCloseSettings() -> Bool {
+    func attemptCloseSettings() -> Bool {
         let wasRecording = model.shortcutDraft.isRecording
         var shouldClose = false
         model.updateDraft { draft in
