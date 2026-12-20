@@ -118,9 +118,10 @@ public final class ClipboardHistoryStore {
         self.directory = directory
         indexURL = directory.appendingPathComponent("history.json")
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try HistoryStorage.prepareDirectory(directory)
+        try HistoryStorage.prepareDirectory(imagesDirectory)
         loadFromDisk()
+        HistoryStorage.repair(directory: directory, imagesDirectory: imagesDirectory, indexURL: indexURL)
     }
 
     public func addText(
@@ -162,9 +163,9 @@ public final class ClipboardHistoryStore {
         if let existing = records.first(where: { $0.kind == .image && $0.imageHash == hash }) {
             return try promote(existing, sourceApp: sourceApp, label: image.label, at: date)
         }
-        let filename = "\(id.uuidString).bin"
+        let filename = HistoryStorage.imageFileName(for: id)
         let url = imagesDirectory.appendingPathComponent(filename)
-        try image.data.write(to: url, options: .atomic)
+        try HistoryStorage.write(image.data, to: url)
         let record = ClipboardRecord(
             id: id,
             kind: .image,
@@ -250,8 +251,13 @@ public final class ClipboardHistoryStore {
     }
 
     public func imageURL(for record: ClipboardRecord) -> URL? {
-        guard let name = record.imageFile else { return nil }
-        return imagesDirectory.appendingPathComponent(name)
+        guard let name = record.imageFile, HistoryStorage.isStoredImageFileName(name) else { return nil }
+        let url = imagesDirectory.appendingPathComponent(name)
+        let imagesPath = imagesDirectory.standardizedFileURL.path
+        let filePath = url.standardizedFileURL.path
+        let prefix = imagesPath.hasSuffix("/") ? imagesPath : imagesPath + "/"
+        guard filePath.hasPrefix(prefix) else { return nil }
+        return url
     }
 
     private func promote(
@@ -301,7 +307,9 @@ public final class ClipboardHistoryStore {
 
     private func persist() throws {
         let data = try encoder.encode(Snapshot(records: records))
-        try data.write(to: indexURL, options: .atomic)
+        try HistoryStorage.write(data, to: indexURL)
+        HistoryStorage.restrictDirectory(directory)
+        HistoryStorage.restrictDirectory(imagesDirectory)
     }
 
     private func loadFromDisk() {
@@ -340,6 +348,7 @@ public final class ClipboardHistoryStore {
             suffix += 1
         }
         try? manager.moveItem(at: indexURL, to: destination)
+        HistoryStorage.restrictFile(destination)
     }
 
     private func deleteImage(_ record: ClipboardRecord) {
