@@ -118,14 +118,15 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(minWidth: 132, minHeight: 28)
+                .background(recorderBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(recorderBorder, lineWidth: recorderHasError ? 2 : 1)
+                )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .background(recorderBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(recorderBorder, lineWidth: recorderHasError ? 2 : 1)
-            )
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(palette.accent, lineWidth: recorderFocused ? 3 : 0)
