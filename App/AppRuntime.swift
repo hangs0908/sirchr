@@ -11,12 +11,13 @@ final class SearchPanel: NSPanel {
 final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static weak var shared: AppRuntime?
 
-    private let model = AppModel.shared
+    let model = AppModel.shared
     private let hotkeys = HotkeyCenter()
     private let launchAtLogin = LaunchAtLoginController()
     private let monitor: PasteboardMonitor
     private let searchPanel: SearchPanel
-    private let settingsWindow: NSWindow
+    let settingsWindow: NSWindow
+    let permissionOnboarding: PermissionOnboardingWindow
     private var localKeys: Any?
     private var localMouse: Any?
     private var globalMouse: Any?
@@ -49,6 +50,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
+        permissionOnboarding = PermissionOnboardingWindow(model: model)
         super.init()
         AppRuntime.shared = self
         refreshSettingsStatus()
@@ -72,8 +74,11 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let saved = model.shortcutDraft.saved
         _ = hotkeys.install(saved)
+        refreshSettingsStatus()
+        permissionOnboarding.presentFromLaunch()
         if saved?.needsEventTap == true,
            !Accessibility.isTrusted,
+           !permissionOnboarding.isVisible,
            !UserDefaults.standard.bool(forKey: Self.promptDefaultsKey) {
             UserDefaults.standard.set(true, forKey: Self.promptDefaultsKey)
             hotkeys.promptAccessibility()
@@ -122,16 +127,6 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func promptAccessibility() {
         hotkeys.promptAccessibility()
-        refreshSettingsStatus()
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard sender === settingsWindow else { return true }
-        return attemptCloseSettings()
-    }
-
-    func windowDidBecomeKey(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === settingsWindow else { return }
         refreshSettingsStatus()
     }
 
@@ -266,6 +261,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onDismissCopyFailed = { [weak self] in
             self?.model.copyFailedVisible = false
         }
+        wirePermissionOnboarding()
     }
 
     private func installMonitors() {
@@ -285,6 +281,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func routeKey(_ event: NSEvent) -> NSEvent? {
         if searchPanel.isKeyWindow { return handleSearch(event) }
         if settingsWindow.isKeyWindow { return handleSettings(event) }
+        if permissionOnboarding.isKeyWindow { return handlePermissionOnboarding(event) }
         return event
     }
 
@@ -550,7 +547,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @discardableResult
-    private func attemptCloseSettings() -> Bool {
+    func attemptCloseSettings() -> Bool {
         let wasRecording = model.shortcutDraft.isRecording
         var shouldClose = false
         model.updateDraft { draft in
@@ -596,7 +593,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try? model.history.clearUnpinned()
     }
 
-    private func closeSearch(returnFocus: Bool) {
+    func closeSearch(returnFocus: Bool) {
         guard searchPanel.isVisible else { return }
         searchPanel.orderOut(nil)
         if returnFocus {
@@ -629,7 +626,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshSettingsStatus()
     }
 
-    private func refreshSettingsStatus() {
+    func refreshSettingsStatus() {
         let trusted = Accessibility.isTrusted
         if model.accessibilityTrusted != trusted {
             model.accessibilityTrusted = trusted

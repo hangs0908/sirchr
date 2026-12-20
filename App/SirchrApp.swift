@@ -55,6 +55,9 @@ private struct MenuContent: View {
             AppRuntime.shared?.openSettings()
         }
         .keyboardShortcut(",", modifiers: [.command])
+        Button("권한 안내…") {
+            AppRuntime.shared?.openPermissionOnboarding()
+        }
         Button("기록 비우기…") {
             model.clearHistory()
         }

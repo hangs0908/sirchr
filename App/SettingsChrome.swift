@@ -111,6 +111,13 @@ struct SettingsGeneralPane: View {
             }
             section(title: "권한") {
                 permissionCard
+                Button("권한 안내 다시 보기") {
+                    model.onOpenPermissionOnboarding()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(palette.accent)
+                .padding(.leading, 4)
             }
         }
         .padding(.horizontal, SettingsMetrics.pageInset)
