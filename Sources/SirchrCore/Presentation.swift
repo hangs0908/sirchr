@@ -16,6 +16,8 @@ public struct FooterModel: Equatable {
     public var showsPaste: Bool
     public var showsMove: Bool
     public var showsDelete: Bool
+    public var showsPin: Bool
+    public var pinActive: Bool
     public var showsTypingHint: Bool
     public var escape: FooterEscape
 }
@@ -29,6 +31,8 @@ public enum FooterBuilder {
                 showsPaste: false,
                 showsMove: false,
                 showsDelete: false,
+                showsPin: false,
+                pinActive: false,
                 showsTypingHint: false,
                 escape: .clearQuery
             )
@@ -39,17 +43,21 @@ public enum FooterBuilder {
                 showsPaste: false,
                 showsMove: false,
                 showsDelete: false,
+                showsPin: false,
+                pinActive: false,
                 showsTypingHint: false,
                 escape: queryEmpty ? .close : .clearQuery
             )
         }
         switch hit {
-        case .clipboard:
+        case .clipboard(let record):
             return FooterModel(
                 primary: .copy,
                 showsPaste: true,
                 showsMove: true,
                 showsDelete: queryEmpty,
+                showsPin: queryEmpty,
+                pinActive: record.pinned,
                 showsTypingHint: queryEmpty,
                 escape: queryEmpty ? .close : .clearQuery
             )
@@ -59,6 +67,8 @@ public enum FooterBuilder {
                 showsPaste: false,
                 showsMove: true,
                 showsDelete: false,
+                showsPin: false,
+                pinActive: false,
                 showsTypingHint: false,
                 escape: queryEmpty ? .close : .clearQuery
             )

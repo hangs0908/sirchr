@@ -25,6 +25,9 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var recordingModifiers = KeyModifiers()
     private var settingsResizeScheduled = false
     private var pendingSettingsHeight: CGFloat = 0
+    private var menuTracking = false
+    private var ignoreSearchCloseUntil = Date.distantPast
+    private var menuObservers: [NSObjectProtocol] = []
 
     private static let modifierKeyCodes: Set<UInt16> = [
         0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F
@@ -76,6 +79,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             hotkeys.promptAccessibility()
         }
         installMonitors()
+        observeMenus()
         trustTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
             Task { @MainActor in
                 AppRuntime.shared?.refreshTrust()
@@ -86,6 +90,8 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         monitor.stop()
         trustTimer?.invalidate()
+        menuObservers.forEach(NotificationCenter.default.removeObserver)
+        menuObservers.removeAll()
     }
 
     func toggleSearch() {
@@ -132,6 +138,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         guard (notification.object as? NSWindow) === searchPanel else { return }
         guard !model.pastePermissionVisible, !model.copyFailedVisible else { return }
+        guard !menuHoldsSearchOpen else { return }
         closeSearch(returnFocus: false)
     }
 
@@ -210,6 +217,12 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.deleteClipboard = { [weak self] record in
             try? self?.model.history.remove(id: record.id)
         }
+        model.togglePin = { [weak self] record in
+            try? self?.model.history.togglePin(id: record.id)
+        }
+        model.clearHistory = { [weak self] in
+            self?.confirmClearHistory()
+        }
         model.onSaveSettings = { [weak self] in
             self?.saveSettings()
         }
@@ -277,6 +290,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func noteMouse(_ event: NSEvent?, outsideApp: Bool) {
         guard searchPanel.isVisible, !model.pastePermissionVisible, !model.copyFailedVisible else { return }
+        guard !menuHoldsSearchOpen else { return }
         if outsideApp {
             closeSearch(returnFocus: false)
             return
@@ -284,6 +298,38 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if event?.window !== searchPanel {
             closeSearch(returnFocus: false)
         }
+    }
+
+    private var menuHoldsSearchOpen: Bool {
+        menuTracking || Date() < ignoreSearchCloseUntil
+    }
+
+    private func observeMenus() {
+        let center = NotificationCenter.default
+        menuObservers.append(center.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.menuTracking = true
+            }
+        })
+        menuObservers.append(center.addObserver(
+            forName: NSMenu.didEndTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.menuTracking = false
+                // The click that chooses or dismisses the menu can arrive as the menu window closes.
+                self.ignoreSearchCloseUntil = Date().addingTimeInterval(0.35)
+                if self.searchPanel.isVisible {
+                    self.searchPanel.makeKey()
+                }
+            }
+        })
     }
 
     private func handleSearch(_ event: NSEvent) -> NSEvent? {
@@ -324,6 +370,10 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case KeyCode.delete.rawValue:
             if case .clipboard(let record) = model.selectedHit {
                 model.deleteClipboard(record)
+            }
+        case KeyCode.p.rawValue:
+            if case .clipboard(let record) = model.selectedHit {
+                model.togglePin(record)
             }
         default:
             return false
@@ -528,6 +578,20 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 $0.continueEditing()
             }
         }
+    }
+
+    func confirmClearHistory() {
+        guard model.history.hasUnpinnedRecords else { return }
+        closeSearch(returnFocus: false)
+        let alert = NSAlert()
+        alert.messageText = "기록을 비울까요?"
+        alert.informativeText = "고정한 항목은 남고, 나머지 클립보드 기록과 이미지 파일은 지워져요."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "비우기")
+        alert.addButton(withTitle: "취소")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        try? model.history.clearUnpinned()
     }
 
     private func closeSearch(returnFocus: Bool) {

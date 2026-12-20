@@ -49,6 +49,8 @@ final class AppModel: ObservableObject {
     var onDismissCopyFailed: () -> Void = {}
     var perform: (SearchHit, Bool) -> Void = { _, _ in }
     var deleteClipboard: (ClipboardRecord) -> Void = { _ in }
+    var togglePin: (ClipboardRecord) -> Void = { _ in }
+    var clearHistory: () -> Void = {}
     var onBeginRecording: () -> Void = {}
     var onDiscardSettings: () -> Void = {}
 
