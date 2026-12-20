@@ -122,22 +122,24 @@ final class PasteboardMonitor {
 }
 
 enum PasteService {
+    @discardableResult
     static func write(
         _ record: ClipboardRecord,
         history: ClipboardHistoryStore,
         monitor: PasteboardMonitor
-    ) {
+    ) -> Bool {
         let pasteboard = NSPasteboard.general
         switch record.kind {
         case .text:
-            guard let text = record.text else { return }
+            guard let text = record.text else { return false }
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
         case .image:
-            guard writeImage(record, history: history, pasteboard: pasteboard) else { return }
+            guard writeImage(record, history: history, pasteboard: pasteboard) else { return false }
         }
         monitor.ignoreChangeCount = pasteboard.changeCount
         try? history.touch(record.id)
+        return true
     }
 
     static func sendCommandV() {

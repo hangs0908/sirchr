@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     @Published var accessibilityTrusted = false
     @Published var settingsTab: SettingsTab = .general
     @Published var pastePermissionVisible = false
+    @Published var copyFailedVisible = false
     @Published var permissions: [PermissionItem] = permissionItems(
         accessibility: .denied,
         pasteboard: .denied
@@ -45,6 +46,7 @@ final class AppModel: ObservableObject {
     var onOpenLoginItemsSettings: () -> Void = {}
     var onRequestPermission: (PermissionKind) -> Void = { _ in }
     var onDismissPastePermission: (Bool) -> Void = { _ in }
+    var onDismissCopyFailed: () -> Void = {}
     var perform: (SearchHit, Bool) -> Void = { _, _ in }
     var deleteClipboard: (ClipboardRecord) -> Void = { _ in }
     var onBeginRecording: () -> Void = {}
@@ -115,6 +117,7 @@ final class AppModel: ObservableObject {
         focusTarget = .query
         focusGeneration += 1
         pastePermissionVisible = false
+        copyFailedVisible = false
     }
 
     func moveSelection(by delta: Int) {

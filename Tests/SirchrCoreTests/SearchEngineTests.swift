@@ -192,6 +192,11 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertTrue(recent.showsPaste && recent.showsDelete && recent.showsTypingHint)
         XCTAssertEqual(recent.escape, .close)
 
+        let whitespace = FooterBuilder.make(query: " ", hit: clip, resultEmpty: false)
+        XCTAssertEqual(whitespace, recent)
+        let newline = FooterBuilder.make(query: "\n", hit: clip, resultEmpty: false)
+        XCTAssertEqual(newline, recent)
+
         let typedClip = FooterBuilder.make(query: "안", hit: clip, resultEmpty: false)
         XCTAssertEqual(typedClip.primary, .copy)
         XCTAssertTrue(typedClip.showsPaste)

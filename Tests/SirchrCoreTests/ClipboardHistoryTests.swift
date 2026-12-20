@@ -139,6 +139,36 @@ final class ClipboardHistoryTests: XCTestCase {
         try Data("not json".utf8).write(to: directory.appendingPathComponent("history.json"))
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertTrue(reloaded.records.isEmpty)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("history.json").path)
+        )
+        XCTAssertEqual(
+            try String(contentsOf: directory.appendingPathComponent("history.json.unreadable"), encoding: .utf8),
+            "not json"
+        )
+    }
+
+    func testUnreadableHistoryIsPreservedAndLaterSavesDoNotOverwriteIt() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        _ = try store.addText("이전 기록", sourceApp: "메모")
+        let index = directory.appendingPathComponent("history.json")
+        try Data("not json".utf8).write(to: index)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertTrue(reloaded.records.isEmpty)
+        _ = try reloaded.addText("새 기록", sourceApp: "메모")
+
+        XCTAssertEqual(reloaded.records.map(\.text), ["새 기록"])
+        XCTAssertEqual(
+            try String(contentsOf: directory.appendingPathComponent("history.json.unreadable"), encoding: .utf8),
+            "not json"
+        )
+        let saved = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(saved.records.map(\.text), ["새 기록"])
+        XCTAssertEqual(
+            try String(contentsOf: directory.appendingPathComponent("history.json.unreadable"), encoding: .utf8),
+            "not json"
+        )
     }
 
     func testStoredBinFileStillLoadsAsPNG() throws {

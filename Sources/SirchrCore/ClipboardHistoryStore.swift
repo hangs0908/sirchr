@@ -209,9 +209,21 @@ public final class ClipboardHistoryStore {
             let snapshot = try? decoder.decode(Snapshot.self, from: data)
         else {
             records = []
+            preserveUnreadableIndex()
             return
         }
         records = Array(snapshot.records.prefix(Self.capacity))
+    }
+
+    private func preserveUnreadableIndex() {
+        let manager = FileManager.default
+        var destination = directory.appendingPathComponent("history.json.unreadable")
+        var suffix = 2
+        while manager.fileExists(atPath: destination.path) {
+            destination = directory.appendingPathComponent("history.json.unreadable-\(suffix)")
+            suffix += 1
+        }
+        try? manager.moveItem(at: indexURL, to: destination)
     }
 
     private func deleteImage(_ record: ClipboardRecord) {
