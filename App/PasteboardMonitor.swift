@@ -46,6 +46,10 @@ final class PasteboardMonitor {
             return
         }
         onBlocked?(false)
+        let types = (pasteboard.types ?? []).map(\.rawValue)
+        if PasteboardPrivacy.shouldSkipRecording(types: types) {
+            return
+        }
         guard let captured = capture(pasteboard) else { return }
         switch captured {
         case .text(let text):

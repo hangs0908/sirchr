@@ -16,6 +16,67 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
     public var height: Int?
     public var sourceApp: String?
     public var copiedAt: Date
+    public var pinned: Bool
+
+    public init(
+        id: UUID,
+        kind: Kind,
+        text: String?,
+        imageHash: String?,
+        imageFile: String?,
+        byteCount: Int?,
+        width: Int?,
+        height: Int?,
+        sourceApp: String?,
+        copiedAt: Date,
+        pinned: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.text = text
+        self.imageHash = imageHash
+        self.imageFile = imageFile
+        self.byteCount = byteCount
+        self.width = width
+        self.height = height
+        self.sourceApp = sourceApp
+        self.copiedAt = copiedAt
+        self.pinned = pinned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        imageHash = try container.decodeIfPresent(String.self, forKey: .imageHash)
+        imageFile = try container.decodeIfPresent(String.self, forKey: .imageFile)
+        byteCount = try container.decodeIfPresent(Int.self, forKey: .byteCount)
+        width = try container.decodeIfPresent(Int.self, forKey: .width)
+        height = try container.decodeIfPresent(Int.self, forKey: .height)
+        sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
+        copiedAt = try container.decode(Date.self, forKey: .copiedAt)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(text, forKey: .text)
+        try container.encodeIfPresent(imageHash, forKey: .imageHash)
+        try container.encodeIfPresent(imageFile, forKey: .imageFile)
+        try container.encodeIfPresent(byteCount, forKey: .byteCount)
+        try container.encodeIfPresent(width, forKey: .width)
+        try container.encodeIfPresent(height, forKey: .height)
+        try container.encodeIfPresent(sourceApp, forKey: .sourceApp)
+        try container.encode(copiedAt, forKey: .copiedAt)
+        try container.encode(pinned, forKey: .pinned)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, copiedAt, pinned
+    }
 }
 
 public struct ImagePayload {
@@ -81,7 +142,8 @@ public final class ClipboardHistoryStore {
             width: nil,
             height: nil,
             sourceApp: sourceApp,
-            copiedAt: date
+            copiedAt: date,
+            pinned: false
         )
         try insert(record)
         return record
@@ -113,7 +175,8 @@ public final class ClipboardHistoryStore {
             width: image.width,
             height: image.height,
             sourceApp: sourceApp,
-            copiedAt: date
+            copiedAt: date,
+            pinned: false
         )
         do {
             try insert(record)
@@ -135,6 +198,50 @@ public final class ClipboardHistoryStore {
         }
         deleteImage(removed)
         onChange?()
+    }
+
+    public func setPinned(_ pinned: Bool, id: UUID) throws {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+        guard records[index].pinned != pinned else { return }
+        let previous = records
+        records[index].pinned = pinned
+        let trimmed = Self.keepingCapacity(records)
+        let kept = Set(trimmed.map(\.id))
+        let removed = records.filter { !kept.contains($0.id) }
+        records = trimmed
+        do {
+            try persist()
+        } catch {
+            records = previous
+            throw error
+        }
+        removed.forEach(deleteImage)
+        onChange?()
+    }
+
+    public func togglePin(id: UUID) throws {
+        guard let record = records.first(where: { $0.id == id }) else { return }
+        try setPinned(!record.pinned, id: id)
+    }
+
+    /// Removes unpinned records. Pinned records stay, including across relaunch.
+    public func clearUnpinned() throws {
+        let previous = records
+        let removed = records.filter { !$0.pinned }
+        guard !removed.isEmpty else { return }
+        records = records.filter(\.pinned)
+        do {
+            try persist()
+        } catch {
+            records = previous
+            throw error
+        }
+        removed.forEach(deleteImage)
+        onChange?()
+    }
+
+    public var hasUnpinnedRecords: Bool {
+        records.contains { !$0.pinned }
     }
 
     public func touch(_ id: UUID, at date: Date = Date()) throws {
@@ -178,9 +285,7 @@ public final class ClipboardHistoryStore {
         let previous = records
         var next = records
         next.insert(record, at: 0)
-        if next.count > Self.capacity {
-            next = Array(next.prefix(Self.capacity))
-        }
+        next = Self.keepingCapacity(next)
         let kept = Set(next.map(\.id))
         let removed = previous.filter { !kept.contains($0.id) }
         records = next
@@ -212,7 +317,18 @@ public final class ClipboardHistoryStore {
             preserveUnreadableIndex()
             return
         }
-        records = Array(snapshot.records.prefix(Self.capacity))
+        records = Self.keepingCapacity(snapshot.records)
+    }
+
+    /// Unpinned items stay newest-first and are capped at `capacity`.
+    /// Pinned items are kept even when that would exceed the cap.
+    static func keepingCapacity(_ records: [ClipboardRecord]) -> [ClipboardRecord] {
+        var unpinned = 0
+        return records.filter { record in
+            if record.pinned { return true }
+            unpinned += 1
+            return unpinned <= capacity
+        }
     }
 
     private func preserveUnreadableIndex() {

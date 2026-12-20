@@ -210,6 +210,12 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.deleteClipboard = { [weak self] record in
             try? self?.model.history.remove(id: record.id)
         }
+        model.togglePin = { [weak self] record in
+            try? self?.model.history.togglePin(id: record.id)
+        }
+        model.clearHistory = { [weak self] in
+            self?.confirmClearHistory()
+        }
         model.onSaveSettings = { [weak self] in
             self?.saveSettings()
         }
@@ -324,6 +330,10 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case KeyCode.delete.rawValue:
             if case .clipboard(let record) = model.selectedHit {
                 model.deleteClipboard(record)
+            }
+        case KeyCode.p.rawValue:
+            if case .clipboard(let record) = model.selectedHit {
+                model.togglePin(record)
             }
         default:
             return false
@@ -528,6 +538,20 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 $0.continueEditing()
             }
         }
+    }
+
+    func confirmClearHistory() {
+        guard model.history.hasUnpinnedRecords else { return }
+        closeSearch(returnFocus: false)
+        let alert = NSAlert()
+        alert.messageText = "기록을 비울까요?"
+        alert.informativeText = "고정한 항목은 남고, 나머지 클립보드 기록과 이미지 파일은 지워져요."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "비우기")
+        alert.addButton(withTitle: "취소")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        try? model.history.clearUnpinned()
     }
 
     private func closeSearch(returnFocus: Bool) {

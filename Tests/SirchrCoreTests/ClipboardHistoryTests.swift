@@ -201,5 +201,128 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(reloaded.records.map(\.text), ["그림", "먼저"])
         XCTAssertEqual(reloaded.records[0].width, 10)
         XCTAssertEqual(reloaded.records[0].height, 12)
+        XCTAssertFalse(reloaded.records.contains(where: \.pinned))
+    }
+
+    func testLegacyHistoryWithoutPinnedLoadsAsUnpinned() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "records" : [
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000000000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+              "kind" : "text",
+              "sourceApp" : "메모",
+              "text" : "이전"
+            }
+          ]
+        }
+        """
+        try Data(json.utf8).write(to: directory.appendingPathComponent("history.json"))
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.map(\.text), ["이전"])
+        XCTAssertEqual(store.records.first?.pinned, false)
+    }
+
+    func testPinnedItemSurvivesCapacityEvictionAndRelaunch() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let pinned = try store.addText("고정할 항목", sourceApp: "메모", at: base)
+        try store.setPinned(true, id: pinned.id)
+        for index in 0..<51 {
+            _ = try store.addText(
+                "item-\(index)",
+                sourceApp: nil,
+                at: base.addingTimeInterval(TimeInterval(index + 1))
+            )
+        }
+        XCTAssertEqual(store.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
+        XCTAssertTrue(store.records.contains { $0.id == pinned.id && $0.pinned })
+        XCTAssertEqual(store.records.last?.id, pinned.id)
+        XCTAssertFalse(store.records.contains { $0.text == "item-0" })
+        XCTAssertTrue(store.records.contains { $0.text == "item-1" })
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertTrue(reloaded.records.contains { $0.id == pinned.id && $0.pinned })
+        XCTAssertEqual(reloaded.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
+    }
+
+    func testPinnedImageSurvivesEvictionAndKeepsItsFile() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let image = try store.addImage(
+            ImagePayload(data: Data([4, 5, 6]), width: 2, height: 2, label: "고정 이미지"),
+            sourceApp: nil,
+            at: base
+        )
+        try store.setPinned(true, id: image.id)
+        let imageURL = try XCTUnwrap(store.imageURL(for: image))
+        for index in 0..<51 {
+            _ = try store.addText("item-\(index)", sourceApp: nil, at: base.addingTimeInterval(TimeInterval(index + 1)))
+        }
+        XCTAssertTrue(store.records.contains { $0.id == image.id && $0.pinned })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: imageURL.path))
+    }
+
+    func testRemoveDeletesAPinnedItem() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let record = try store.addText("고정 삭제", sourceApp: "메모")
+        try store.setPinned(true, id: record.id)
+        try store.remove(id: record.id)
+        XCTAssertTrue(store.records.isEmpty)
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertTrue(reloaded.records.isEmpty)
+    }
+
+    func testClearUnpinnedKeepsPinnedRecordsAndDeletesClearedImages() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let date = Date(timeIntervalSince1970: 1_700_000_300)
+        let pinnedText = try store.addText("남을 글", sourceApp: "메모", at: date)
+        try store.setPinned(true, id: pinnedText.id)
+        let pinnedImage = try store.addImage(
+            ImagePayload(data: Data([2, 2, 2]), width: 1, height: 1, label: "남을 이미지"),
+            sourceApp: nil,
+            at: date.addingTimeInterval(1)
+        )
+        try store.setPinned(true, id: pinnedImage.id)
+        let doomedImage = try store.addImage(
+            ImagePayload(data: Data([3, 3, 3]), width: 1, height: 1, label: "지울 이미지"),
+            sourceApp: nil,
+            at: date.addingTimeInterval(2)
+        )
+        _ = try store.addText("지울 글", sourceApp: "메모", at: date.addingTimeInterval(3))
+        let doomedURL = try XCTUnwrap(store.imageURL(for: doomedImage))
+        let keptURL = try XCTUnwrap(store.imageURL(for: pinnedImage))
+
+        try store.clearUnpinned()
+
+        XCTAssertEqual(Set(store.records.map(\.id)), [pinnedText.id, pinnedImage.id])
+        XCTAssertTrue(store.records.allSatisfy(\.pinned))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: doomedURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptURL.path))
+        XCTAssertFalse(store.hasUnpinnedRecords)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(Set(reloaded.records.map(\.id)), [pinnedText.id, pinnedImage.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptURL.path))
+    }
+
+    func testTogglePinPersistsAndPromoteKeepsThePin() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let first = try store.addText("알파", sourceApp: "메모")
+        _ = try store.addText("베타", sourceApp: "메모")
+        try store.togglePin(id: first.id)
+        XCTAssertEqual(store.records.first { $0.id == first.id }?.pinned, true)
+        let again = try store.addText("알파", sourceApp: "Safari")
+        XCTAssertEqual(again.id, first.id)
+        XCTAssertTrue(again.pinned)
+        XCTAssertEqual(store.records.first?.id, first.id)
+
+        try store.togglePin(id: first.id)
+        XCTAssertEqual(store.records.first?.pinned, false)
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.first?.pinned, false)
     }
 }

@@ -190,6 +190,8 @@ final class SearchEngineTests: XCTestCase {
         let recent = FooterBuilder.make(query: "", hit: clip, resultEmpty: false)
         XCTAssertEqual(recent.primary, .copy)
         XCTAssertTrue(recent.showsPaste && recent.showsDelete && recent.showsTypingHint)
+        XCTAssertTrue(recent.showsPin)
+        XCTAssertFalse(recent.pinActive)
         XCTAssertEqual(recent.escape, .close)
 
         let whitespace = FooterBuilder.make(query: " ", hit: clip, resultEmpty: false)
@@ -201,6 +203,7 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertEqual(typedClip.primary, .copy)
         XCTAssertTrue(typedClip.showsPaste)
         XCTAssertFalse(typedClip.showsDelete)
+        XCTAssertFalse(typedClip.showsPin)
         XCTAssertEqual(typedClip.escape, .clearQuery)
 
         let typedApp = FooterBuilder.make(query: "디", hit: app, resultEmpty: false)

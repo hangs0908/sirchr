@@ -55,6 +55,10 @@ private struct MenuContent: View {
             AppRuntime.shared?.openSettings()
         }
         .keyboardShortcut(",", modifiers: [.command])
+        Button("기록 비우기…") {
+            model.clearHistory()
+        }
+        .disabled(!model.records.contains { !$0.pinned })
         if model.savedShortcutNeedsTap && !model.accessibilityTrusted {
             Button("손쉬운 사용 허용…") {
                 AppRuntime.shared?.promptAccessibility()

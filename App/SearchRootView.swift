@@ -197,6 +197,9 @@ struct SearchRootView: View {
                 .font(.system(size: 13, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if case .clipboard(let record) = hit, record.pinned {
+                ClipboardPinMark(selected: selected, onSelection: palette.onSelection, secondary: palette.secondary)
+            }
             if case .clipboard(let record) = hit, record.kind == .image {
                 DiskImage(url: model.history.imageURL(for: record), label: "이미지 썸네일")
                     .frame(width: 28, height: 20)
@@ -332,6 +335,7 @@ struct SearchRootView: View {
             switch hit {
             case .clipboard(let record):
                 metaText(ClipboardPresentation.kindLabel(for: record), strong: true)
+                if record.pinned { metaText("고정", strong: true) }
                 if record.kind == .image {
                     if let width = record.width, let height = record.height {
                         metaText("\(width) × \(height)")
@@ -393,6 +397,7 @@ struct SearchRootView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondary)
             }
+            if modelFooter.showsPin { hint("⌘ P", modelFooter.pinActive ? "고정 해제" : "고정") }
             if modelFooter.showsDelete {
                 hint("⌘ ⌫", "삭제")
             }
@@ -573,7 +578,6 @@ struct SearchRootView: View {
         return attributed
     }
 }
-
 private struct EmptyCopy {
     var title: String
     var detail: String
