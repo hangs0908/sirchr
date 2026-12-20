@@ -234,3 +234,11 @@ public enum EscapeRouting {
         query.isEmpty ? .close : .clearQuery
     }
 }
+
+public enum ClipboardCopyRouting {
+    /// ⌘C copies the selected clipboard row only when the search field has no selected text.
+    /// App and Settings rows leave ⌘C alone so the field can copy its own selection.
+    public static func copiesSelectedItem(selectedIsClipboard: Bool, queryHasSelection: Bool) -> Bool {
+        selectedIsClipboard && !queryHasSelection
+    }
+}
