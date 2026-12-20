@@ -118,15 +118,14 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(minWidth: 132, minHeight: 28)
-                .background(recorderBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(recorderBorder, lineWidth: recorderHasError ? 2 : 1)
-                )
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .background(recorderBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(recorderBorder, lineWidth: recorderHasError ? 2 : 1)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(palette.accent, lineWidth: recorderFocused ? 3 : 0)
@@ -135,6 +134,14 @@ struct SettingsView: View {
             .focused($recorderFocused)
             .onHover { recorderHovered = $0 }
             .accessibilityLabel("창 열기 단축키")
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        model.onBeginRecording()
+                    }
+                    .onHover { recorderHovered = $0 }
+            }
             if showClear {
                 Button {
                     model.updateDraft { $0.clear() }
