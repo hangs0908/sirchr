@@ -89,14 +89,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var cachedResult: SearchResult?
+    private var cachedQuery: String?
+    private var cachedScope: SearchScope?
+    private var cachedRecords: [ClipboardRecord]?
+    private var cachedApps: [AppEntry]?
+
     var result: SearchResult {
-        SearchEngine.search(
+        if let cachedResult,
+           cachedQuery == query,
+           cachedScope == scope,
+           cachedRecords == records,
+           cachedApps == apps {
+            return cachedResult
+        }
+        let computed = SearchEngine.search(
             query: query,
             scope: scope,
             clipboard: records,
             apps: apps,
             settings: settingsPanes
         )
+        cachedResult = computed
+        cachedQuery = query
+        cachedScope = scope
+        cachedRecords = records
+        cachedApps = apps
+        return computed
     }
 
     var selectedHit: SearchHit? {
