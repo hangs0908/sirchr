@@ -34,6 +34,8 @@ final class AppModel: ObservableObject {
     @Published var launchAtLoginState: LaunchAtLoginState = .disabled
     @Published var launchAtLoginError: String?
     @Published var permissionOnboarding = PermissionOnboardingDraft()
+    @Published var updatePhase: AppUpdatePhase = .idle
+    let currentVersionText: String
 
     let history: ClipboardHistoryStore
     let historyDirectoryExistedAtLaunch: Bool
@@ -59,6 +61,7 @@ final class AppModel: ObservableObject {
     var onPermissionOnboardingContinue: () -> Void = {}
     var onFinishPermissionOnboarding: () -> Void = {}
     var onOpenPermissionOnboarding: () -> Void = {}
+    var onCheckForUpdates: () -> Void = {}
 
     enum FocusTarget {
         case query
@@ -77,6 +80,8 @@ final class AppModel: ObservableObject {
         let saved = ShortcutDefaults.decode(UserDefaults.standard.data(forKey: Self.shortcutDefaultsKey))
         shortcutDraft = .loaded(saved: saved)
         records = store.records
+        currentVersionText = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            ?? "알 수 없음"
         store.onChange = { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }

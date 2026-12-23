@@ -92,7 +92,7 @@ macOS 15.4 이상에서 클립보드 읽기가 막혀 있으면, 검색어가 �
 
 | 탭 | 바꿀 수 있는 것 |
 |---|---|
-| **일반** | **로그인 시 자동 실행**. 권한 카드에는 sirchr가 쓰는 **손쉬운 사용**과 **클립보드 접근**만 보여요. 일반 탭은 바로 반영되고 저장 버튼이 없어요. |
+| **일반** | **로그인 시 자동 실행**. 권한 카드에는 sirchr가 쓰는 **손쉬운 사용**과 **클립보드 접근**만 보여요. **업데이트 확인**은 현재 버전을 보여 주고, 새 버전이 있으면 설정 창에서 바로 받아 설치한 뒤 다시 켜요. 일반 탭은 바로 반영되고 저장 버튼이 없어요. |
 | **단축키** | 창을 여는 단축키 하나. 기본값은 **⌥Space**예요. 기록기를 누르고 새 키를 입력하면 돼요. **초기화**로 기본값으로 되돌리고, **저장**을 눌러야 적용돼요. |
 
 <p align="center">
@@ -142,7 +142,9 @@ bash Scripts/make-app.sh
 swiftlint --strict
 ```
 
-`Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, 이 스크립트를 실행해요.
+`Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. `SIRCHR_SHORT_VERSION`으로 번들 버전을 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, 이 스크립트를 실행해요.
+
+설정 창의 **업데이트 확인**은 GitHub 최신 릴리스(`vX.Y`, 자산 `sirchr-X.Y.zip`)를 확인해요. 테스트할 때는 `SIRCHR_UPDATE_FEED_URL`에 로컬 JSON 파일 경로를 넣을 수 있어요. `SIRCHR_UPDATE_LOG`는 업데이트 로그 파일 경로이고, `SIRCHR_OPEN_SETTINGS=1`이면 실행할 때 설정 창을 열어요.
 
 배포용 서명은 키체인에 `Developer ID Application` 인증서가 있을 때 `SIRCHR_CODESIGN_IDENTITY`로 그 identity를 지정하면 돼요. 이때 hardened runtime과 timestamp를 붙여 서명해요. 공증은 스크립트에 넣지 않았어요. 서명한 앱을 `ditto -c -k --keepParent dist/sirchr.app dist/sirchr.zip`으로 묶고, `xcrun notarytool submit`으로 올린 뒤 `xcrun stapler staple dist/sirchr.app`으로 티켓을 붙이면 돼요. 인증서, 개인키, 비밀번호, Apple 계정 정보는 저장소나 CI에 넣지 마세요.
 

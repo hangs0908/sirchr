@@ -51,4 +51,11 @@ extension AppRuntime {
             self?.openPermissionOnboarding()
         }
     }
+
+    func openSettingsIfRequested() {
+        guard ProcessInfo.processInfo.environment["SIRCHR_OPEN_SETTINGS"] == "1" else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.openSettings()
+        }
+    }
 }
