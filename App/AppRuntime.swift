@@ -92,11 +92,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 AppRuntime.shared?.refreshTrust()
             }
         }
-        if ProcessInfo.processInfo.environment["SIRCHR_OPEN_SETTINGS"] == "1" {
-            DispatchQueue.main.async { [weak self] in
-                self?.openSettings()
-            }
-        }
+        openSettingsIfRequested()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

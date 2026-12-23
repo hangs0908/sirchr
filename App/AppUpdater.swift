@@ -7,7 +7,7 @@ enum AppUpdateLog {
     static func write(_ message: String) {
         let line = "sirchr-update: \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
-        FileHandle.standardError.write(data)
+        try? FileHandle.standardError.write(contentsOf: data)
         if let path = ProcessInfo.processInfo.environment[AppUpdateConfig.logEnvironmentKey],
            !path.isEmpty {
             append(data, to: URL(fileURLWithPath: path))
@@ -122,8 +122,13 @@ struct MacAppUpdateInstaller: AppUpdateInstalling {
         guard copyStatus == errSecSuccess, let code else {
             throw AppUpdateError.signatureMismatch
         }
+        var staticCode: SecStaticCode?
+        let staticStatus = SecCodeCopyStaticCode(code, SecCSFlags(), &staticCode)
+        guard staticStatus == errSecSuccess, let staticCode else {
+            throw AppUpdateError.signatureMismatch
+        }
         var requirement: SecRequirement?
-        let reqStatus = SecCodeCopyDesignatedRequirement(code, SecCSFlags(), &requirement)
+        let reqStatus = SecCodeCopyDesignatedRequirement(staticCode, SecCSFlags(), &requirement)
         guard reqStatus == errSecSuccess, let requirement else {
             throw AppUpdateError.signatureMismatch
         }
