@@ -13,6 +13,10 @@ cp "AppIcon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "App/MenuBarIcon.png" "$APP/Contents/Resources/MenuBarIcon.png"
 cp "App/MenuBarIcon18.png" "$APP/Contents/Resources/MenuBarIcon18.png"
 
+if [[ -n "${SIRCHR_SHORT_VERSION:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${SIRCHR_SHORT_VERSION}" "$APP/Contents/Info.plist"
+fi
+
 # TCC stores the designated requirement of the signed app. Ad-hoc signatures
 # use the cdhash, which changes whenever the bundle contents change, so a
 # rebuilt sirchr.app loses Accessibility. A certificate identity keeps the

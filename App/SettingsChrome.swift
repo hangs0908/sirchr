@@ -119,6 +119,9 @@ struct SettingsGeneralPane: View {
                 .foregroundStyle(palette.accent)
                 .padding(.leading, 4)
             }
+            section(title: "업데이트") {
+                SettingsUpdateCard(model: model, palette: palette)
+            }
         }
         .padding(.horizontal, SettingsMetrics.pageInset)
         .padding(.top, 16)

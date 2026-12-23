@@ -71,12 +71,14 @@ A titled window `권한 안내`, 560 pt wide, opens once on a fresh install. It 
 
 Title `설정`, 560 pt wide, height follows the selected tab. Opens on `일반`. A centered pill switches `일반` and `단축키`.
 
-`일반` has two cards and no save bar. `일반` card: `로그인 시 자동 실행` with a switch (`SMAppService.mainApp`). If the system needs approval, the row adds `시스템 설정 > 로그인 항목에서 sirchr를 허용해 주세요.` and `로그인 항목 열기`. A failed register or unregister shows the error under the row and leaves the switch on the live status. `권한` card lists only the two permissions the app uses, split by a divider:
+`일반` has three cards and no save bar. `일반` card: `로그인 시 자동 실행` with a switch (`SMAppService.mainApp`). If the system needs approval, the row adds `시스템 설정 > 로그인 항목에서 sirchr를 허용해 주세요.` and `로그인 항목 열기`. A failed register or unregister shows the error under the row and leaves the switch on the live status. `권한` card lists only the two permissions the app uses, split by a divider:
 
 - `손쉬운 사용` (required). Detail: `두 키 단축키와 바로 붙여넣기(⌥↵)에 필요합니다`. Granted shows a green `허용됨` that opens Accessibility privacy. Denied shows `허용하기`, which prompts with `AXTrustedCheckOptionPrompt` and opens that pane.
 - `클립보드 접근` with a `선택` badge. Detail: `복사한 텍스트와 이미지를 자동으로 기록합니다`. Denied only when macOS 15.4+ pasteboard access is `.alwaysDeny`; otherwise the row says `허용됨`. Denied shows `설정 열기`, which opens pasteboard privacy. Granted opens the same pane.
 
 Screen Recording, Input Monitoring, and Menu Bar Layout Access are not shown. Status refreshes when the window opens, when it becomes key, and on the 1.5s timer.
+
+`업데이트` card: `현재 버전` plus the running `CFBundleShortVersionString`, and `업데이트 확인`. The check is manual. It reads the latest GitHub release for hangs0908/sirchr, compares versions numerically, and if a newer `sirchr-X.Y.zip` exists it downloads, verifies the bundle id, version, and the running app’s designated requirement, replaces the installed `.app`, then relaunches. Already current shows `최신 버전입니다`. Failures stay in the card in Korean: network, missing asset, signature mismatch, no write permission.
 
 `단축키` uses the same card. One recorder, label `창 열기`, subtitle `앱·설정 검색과 클립보드 기록을 함께 쓰는 창을 열어요`. Footer: `기본값: ⌥Space` and `초기화` (VoiceOver: `기본값으로 되돌리기`). A missing Accessibility grant for a two-key draft is an inline warning banner. `취소` / `저장` sit on this tab only.
 
@@ -120,3 +122,4 @@ A system-shortcut match is a blocking error, not a yellow warning. The old yello
 - Windows, keys, paste: `App/AppRuntime.swift`
 - First-run permission guide: `Sources/SirchrCore/PermissionOnboarding.swift`, `App/PermissionOnboardingView.swift`, `App/PermissionOnboardingWindow.swift`
 - Global shortcut install: `App/HotkeyCenter.swift`
+- In-app updates: `Sources/SirchrCore/AppUpdate.swift`, `Sources/SirchrCore/AppVersion.swift`, `App/AppUpdater.swift`

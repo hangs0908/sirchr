@@ -14,6 +14,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel.shared
     private let hotkeys = HotkeyCenter()
     private let launchAtLogin = LaunchAtLoginController()
+    private let updater: AppUpdater
     private let monitor: PasteboardMonitor
     private let searchPanel: SearchPanel
     let settingsWindow: NSWindow
@@ -37,6 +38,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let promptDefaultsKey = "didPromptAccessibility"
 
     override init() {
+        updater = AppUpdater(model: model)
         monitor = PasteboardMonitor(history: model.history)
         searchPanel = SearchPanel(
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 500),
@@ -88,6 +90,11 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         trustTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
             Task { @MainActor in
                 AppRuntime.shared?.refreshTrust()
+            }
+        }
+        if ProcessInfo.processInfo.environment["SIRCHR_OPEN_SETTINGS"] == "1" {
+            DispatchQueue.main.async { [weak self] in
+                self?.openSettings()
             }
         }
     }
@@ -260,6 +267,9 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onDismissCopyFailed = { [weak self] in
             self?.model.copyFailedVisible = false
+        }
+        model.onCheckForUpdates = { [weak self] in
+            self?.updater.checkForUpdates()
         }
         wirePermissionOnboarding()
     }
