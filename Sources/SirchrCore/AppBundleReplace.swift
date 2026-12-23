@@ -42,6 +42,7 @@ public func swapInstalledAppBundle(
         do {
             try moveItem(backup, installed)
         } catch {
+            try? removeItem(staging)
             throw AppUpdateError.restoreFailed(backupPath: backup.path)
         }
         try? removeItem(staging)

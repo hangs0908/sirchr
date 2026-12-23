@@ -176,6 +176,59 @@ final class AppUpdateTests: XCTestCase {
             try String(contentsOf: backup.appendingPathComponent("marker.txt"), encoding: .utf8),
             "original"
         )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
+    func testStrictSignatureRejectsExecutableWithAppendedBytes() throws {
+        #if canImport(Security)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sirchr-sign-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = root.appendingPathComponent("Probe.app", isDirectory: true)
+        let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let executable = macOS.appendingPathComponent("Probe")
+        try copySystemBinary(to: executable)
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+        <key>CFBundleIdentifier</key><string>com.sirchr.probe</string>
+        <key>CFBundleExecutable</key><string>Probe</string>
+        <key>CFBundlePackageType</key><string>APPL</string>
+        </dict></plist>
+        """
+        try Data(plist.utf8).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        try signAdHoc(app)
+
+        let requirement = try AppCodeSignature.designatedRequirement(of: app)
+        XCTAssertTrue(try AppCodeSignature.app(app, satisfiesDesignatedRequirement: requirement))
+
+        let handle = try FileHandle(forWritingTo: executable)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("tamper".utf8))
+
+        XCTAssertFalse(try AppCodeSignature.app(app, satisfiesDesignatedRequirement: requirement))
+        #else
+        throw XCTSkip("strict code signature checks need Security.framework")
+        #endif
+    }
+
+    private func copySystemBinary(to destination: URL) throws {
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/echo"), to: destination)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
+    }
+
+    private func signAdHoc(_ app: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.arguments = ["--force", "--sign", "-", app.path]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
     }
 
     func testFeedLocationReadsEnvironmentOverride() {

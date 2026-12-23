@@ -141,19 +141,7 @@ struct MacAppUpdateInstaller: AppUpdateInstalling {
     }
 
     func app(_ app: URL, satisfiesDesignatedRequirement requirement: String) throws -> Bool {
-        var staticCode: SecStaticCode?
-        let createStatus = SecStaticCodeCreateWithPath(app as CFURL, SecCSFlags(), &staticCode)
-        guard createStatus == errSecSuccess, let staticCode else {
-            return false
-        }
-        var parsed: SecRequirement?
-        let parseStatus = SecRequirementCreateWithString(requirement as CFString, SecCSFlags(), &parsed)
-        guard parseStatus == errSecSuccess, let parsed else {
-            throw AppUpdateError.signatureMismatch
-        }
-        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures)
-        let status = SecStaticCodeCheckValidity(staticCode, flags, parsed)
-        let accepted = status == errSecSuccess
+        let accepted = try AppCodeSignature.app(app, satisfiesDesignatedRequirement: requirement)
         AppUpdateLog.write(accepted ? "signature ok" : "signature mismatch")
         return accepted
     }
