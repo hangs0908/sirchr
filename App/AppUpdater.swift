@@ -164,28 +164,34 @@ struct MacAppUpdateInstaller: AppUpdateInstalling {
 
     func replaceInstalledApp(at installed: URL, with unpacked: URL) throws {
         let parent = installed.deletingLastPathComponent()
+        removeUpdateStagingLeftovers(in: parent)
         let token = UUID().uuidString
         let staging = parent.appendingPathComponent(".sirchr-update-\(token).app", isDirectory: true)
         let backup = parent.appendingPathComponent(".sirchr-backup-\(token).app", isDirectory: true)
-        let manager = FileManager.default
-        try? manager.removeItem(at: staging)
-        try? manager.removeItem(at: backup)
         do {
             try ditto(from: unpacked, to: staging)
             stripQuarantine(at: staging)
-            try manager.moveItem(at: installed, to: backup)
+            let requirement = try designatedRequirementOfRunningApp()
+            guard try app(staging, satisfiesDesignatedRequirement: requirement) else {
+                throw AppUpdateError.signatureMismatch
+            }
+        } catch let error as AppUpdateError {
+            clearImmutableFlags(at: staging)
+            try? FileManager.default.removeItem(at: staging)
+            throw error
         } catch {
-            try? manager.removeItem(at: staging)
+            clearImmutableFlags(at: staging)
+            try? FileManager.default.removeItem(at: staging)
             throw AppUpdateError.replaceFailed
         }
         do {
-            try manager.moveItem(at: staging, to: installed)
-        } catch {
-            try? manager.moveItem(at: backup, to: installed)
-            try? manager.removeItem(at: staging)
-            throw AppUpdateError.replaceFailed
+            try swapInstalledAppBundle(installed: installed, staging: staging, backup: backup)
+        } catch let error as AppUpdateError {
+            if case .restoreFailed(let backupPath) = error {
+                AppUpdateLog.write("restore failed; original kept at \(backupPath)")
+            }
+            throw error
         }
-        try? manager.removeItem(at: backup)
         stripQuarantine(at: installed)
     }
 
@@ -236,6 +242,7 @@ final class AppUpdater {
         AppUpdateLog.write("checking")
         do {
             let runner = try makeRunner()
+            removeUpdateStagingLeftovers(in: runner.installedAppURL.deletingLastPathComponent())
             AppUpdateLog.write("current \(runner.currentVersion)")
             if let requirement = try? MacAppUpdateInstaller().designatedRequirementOfRunningApp() {
                 AppUpdateLog.write("requirement \(requirement)")
@@ -274,12 +281,20 @@ final class AppUpdater {
               let version = AppVersion(string: raw) else {
             throw AppUpdateError.unknownVersion
         }
+        let location = AppUpdateConfig.feedLocation()
+        let allowLocal: Bool
+        if case .file = location {
+            allowLocal = true
+        } else {
+            allowLocal = false
+        }
         return AppUpdateRunner(
             currentVersion: version,
             installedAppURL: bundleURL,
-            feed: URLSessionUpdateFeed(location: AppUpdateConfig.feedLocation()),
+            feed: URLSessionUpdateFeed(location: location),
             downloader: URLSessionUpdateDownloader(),
-            installer: MacAppUpdateInstaller()
+            installer: MacAppUpdateInstaller(),
+            allowLocalAssetURLs: allowLocal
         )
     }
 

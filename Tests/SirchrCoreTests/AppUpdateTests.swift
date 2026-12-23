@@ -31,7 +31,36 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(release.assets.map(\.name), ["notes.txt", "sirchr-1.0.zip"])
         XCTAssertEqual(
             release.assets.last?.downloadURL.absoluteString,
-            "https://example.test/sirchr-1.0.zip"
+            "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+        )
+    }
+
+    func testParseReleaseRejectsNonGitHubDownloadURL() throws {
+        let data = Data(
+            """
+            {
+              "tag_name": "v1.0",
+              "assets": [
+                {
+                  "name": "sirchr-1.0.zip",
+                  "browser_download_url": "file:///tmp/sirchr-1.0.zip"
+                }
+              ]
+            }
+            """.utf8
+        )
+        let blocked = try parseGitHubRelease(data)
+        XCTAssertTrue(blocked.assets.isEmpty)
+        let allowed = try parseGitHubRelease(data, allowLocalFile: true)
+        XCTAssertEqual(allowed.assets.map(\.name), ["sirchr-1.0.zip"])
+        XCTAssertFalse(
+            isAllowedUpdateDownloadURL(URL(string: "https://example.test/sirchr-1.0.zip")!, allowLocalFile: false)
+        )
+        XCTAssertTrue(
+            isAllowedUpdateDownloadURL(
+                URL(string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip")!,
+                allowLocalFile: false
+            )
         )
     }
 
@@ -52,7 +81,12 @@ final class AppUpdateTests: XCTestCase {
 
         let missing = GitHubRelease(
             tagName: "v1.1",
-            assets: [GitHubReleaseAsset(name: "sirchr-1.0.zip", downloadURL: URL(string: "https://example.test/a.zip")!)]
+            assets: [
+                GitHubReleaseAsset(
+                    name: "sirchr-1.0.zip",
+                    downloadURL: URL(string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip")!
+                )
+            ]
         )
         XCTAssertThrowsError(try selectUpdateAsset(from: missing)) { error in
             XCTAssertEqual(error as? AppUpdateError, .noAsset)
@@ -80,6 +114,68 @@ final class AppUpdateTests: XCTestCase {
             return XCTFail("0.9 should see 1.0 as an update")
         }
         XCTAssertEqual(offer.version.description, "1.0")
+    }
+
+    func testSameOrLowerVersionWithoutAssetIsUpToDate() throws {
+        let same = GitHubRelease(tagName: "v0.9", assets: [])
+        XCTAssertEqual(
+            try evaluateUpdate(current: AppVersion(string: "0.9")!, release: same),
+            .upToDate
+        )
+        let older = GitHubRelease(tagName: "v0.8", assets: [])
+        XCTAssertEqual(
+            try evaluateUpdate(current: AppVersion(string: "0.9")!, release: older),
+            .upToDate
+        )
+        let newer = GitHubRelease(tagName: "v1.0", assets: [])
+        XCTAssertThrowsError(try evaluateUpdate(current: AppVersion(string: "0.9")!, release: newer)) { error in
+            XCTAssertEqual(error as? AppUpdateError, .noAsset)
+        }
+    }
+
+    func testFailedRestoreKeepsBackupAndSurfacesPath() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sirchr-replace-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let installed = root.appendingPathComponent("sirchr.app", isDirectory: true)
+        let staging = root.appendingPathComponent(".sirchr-update-test.app", isDirectory: true)
+        let backup = root.appendingPathComponent(".sirchr-backup-test.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: installed.appendingPathComponent("marker.txt"))
+        try Data("new".utf8).write(to: staging.appendingPathComponent("marker.txt"))
+
+        var moves = 0
+        do {
+            try swapInstalledAppBundle(
+                installed: installed,
+                staging: staging,
+                backup: backup,
+                moveItem: { source, destination in
+                    moves += 1
+                    if moves == 1 {
+                        try FileManager.default.moveItem(at: source, to: destination)
+                        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+                        return
+                    }
+                    throw NSError(domain: "test", code: moves)
+                }
+            )
+            XCTFail("restore failure should throw")
+        } catch {
+            guard case .restoreFailed(let path) = error as? AppUpdateError else {
+                return XCTFail("expected restoreFailed, got \(error)")
+            }
+            XCTAssertEqual(path, backup.path)
+            XCTAssertTrue(AppUpdateError.restoreFailed(backupPath: path).koreanMessage.contains(path))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.appendingPathComponent("marker.txt").path))
+        XCTAssertEqual(
+            try String(contentsOf: backup.appendingPathComponent("marker.txt"), encoding: .utf8),
+            "original"
+        )
     }
 
     func testFeedLocationReadsEnvironmentOverride() {
@@ -135,7 +231,9 @@ final class AppUpdateTests: XCTestCase {
         let offer = AppUpdateOffer(
             version: AppVersion(string: "1.0")!,
             assetName: "sirchr-1.0.zip",
-            downloadURL: URL(string: "https://example.test/sirchr-1.0.zip")!
+            downloadURL: URL(
+                string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+            )!
         )
         do {
             try await runner.install(offer)
@@ -154,7 +252,9 @@ final class AppUpdateTests: XCTestCase {
         let offer = AppUpdateOffer(
             version: AppVersion(string: "1.0")!,
             assetName: "sirchr-1.0.zip",
-            downloadURL: URL(string: "https://example.test/sirchr-1.0.zip")!
+            downloadURL: URL(
+                string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+            )!
         )
         do {
             try await runner.install(offer)
@@ -172,7 +272,9 @@ final class AppUpdateTests: XCTestCase {
         let offer = AppUpdateOffer(
             version: AppVersion(string: "1.0")!,
             assetName: "sirchr-1.0.zip",
-            downloadURL: URL(string: "https://example.test/sirchr-1.0.zip")!
+            downloadURL: URL(
+                string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+            )!
         )
         do {
             try await runner.install(offer)
@@ -190,7 +292,9 @@ final class AppUpdateTests: XCTestCase {
         let offer = AppUpdateOffer(
             version: AppVersion(string: "1.0")!,
             assetName: "sirchr-1.0.zip",
-            downloadURL: URL(string: "https://example.test/sirchr-1.0.zip")!
+            downloadURL: URL(
+                string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+            )!
         )
         do {
             try await runner.install(offer)
@@ -208,7 +312,9 @@ final class AppUpdateTests: XCTestCase {
         let offer = AppUpdateOffer(
             version: AppVersion(string: "1.0")!,
             assetName: "sirchr-1.0.zip",
-            downloadURL: URL(string: "https://example.test/sirchr-1.0.zip")!
+            downloadURL: URL(
+                string: "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
+            )!
         )
         try await runner.install(offer)
         XCTAssertEqual(downloader.downloadCount, 1)
@@ -250,11 +356,11 @@ final class AppUpdateTests: XCTestCase {
               "assets": [
                 {
                   "name": "notes.txt",
-                  "browser_download_url": "https://example.test/notes.txt"
+                  "browser_download_url": "https://github.com/hangs0908/sirchr/releases/download/v1.0/notes.txt"
                 },
                 {
                   "name": "sirchr-1.0.zip",
-                  "browser_download_url": "https://example.test/sirchr-1.0.zip"
+                  "browser_download_url": "https://github.com/hangs0908/sirchr/releases/download/v1.0/sirchr-1.0.zip"
                 }
               ]
             }

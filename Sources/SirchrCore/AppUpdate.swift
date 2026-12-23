@@ -10,6 +10,7 @@ public enum AppUpdateError: Error, Equatable, Sendable {
     case signatureMismatch
     case noWritePermission
     case replaceFailed
+    case restoreFailed(backupPath: String)
     case notAppBundle
     case unknownVersion
 
@@ -33,6 +34,8 @@ public enum AppUpdateError: Error, Equatable, Sendable {
             return "앱이 있는 폴더에 쓸 수 없어요. 폴더 권한을 확인해 주세요."
         case .replaceFailed:
             return "앱을 새 버전으로 바꾸지 못했어요."
+        case .restoreFailed(let backupPath):
+            return "앱을 새 버전으로 바꾸지 못했어요. 원래 앱은 \(backupPath)에 남아 있어요."
         case .notAppBundle:
             return "앱 번들에서 실행해야 업데이트할 수 있어요."
         case .unknownVersion:
@@ -147,6 +150,7 @@ public enum AppUpdateConfig {
     public static let githubLatestReleaseURL = URL(
         string: "https://api.github.com/repos/hangs0908/sirchr/releases/latest"
     )!
+    public static let allowedDownloadPrefix = "https://github.com/hangs0908/sirchr/releases/download/"
     public static let expectedBundleIdentifier = "com.sirchr.app"
     public static let feedEnvironmentKey = "SIRCHR_UPDATE_FEED_URL"
     public static let logEnvironmentKey = "SIRCHR_UPDATE_LOG"
@@ -168,7 +172,19 @@ public enum AppUpdateConfig {
     }
 }
 
-public func parseGitHubRelease(_ data: Data) throws -> GitHubRelease {
+public func isAllowedUpdateDownloadURL(_ url: URL, allowLocalFile: Bool) -> Bool {
+    if allowLocalFile, url.isFileURL {
+        return true
+    }
+    guard url.scheme?.lowercased() == "https",
+          url.host?.lowercased() == "github.com" else {
+        return false
+    }
+    let prefix = "/hangs0908/sirchr/releases/download/"
+    return url.path.hasPrefix(prefix) && url.path.count > prefix.count
+}
+
+public func parseGitHubRelease(_ data: Data, allowLocalFile: Bool = false) throws -> GitHubRelease {
     let decoded: ReleaseDTO
     do {
         let decoder = JSONDecoder()
@@ -184,7 +200,8 @@ public func parseGitHubRelease(_ data: Data) throws -> GitHubRelease {
         guard !name.isEmpty,
               let rawURL = asset.browserDownloadUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
               !rawURL.isEmpty,
-              let url = URL(string: rawURL) else {
+              let url = URL(string: rawURL),
+              isAllowedUpdateDownloadURL(url, allowLocalFile: allowLocalFile) else {
             return nil
         }
         return GitHubReleaseAsset(name: name, downloadURL: url)
@@ -213,11 +230,12 @@ public func selectUpdateAsset(from release: GitHubRelease) throws -> AppUpdateOf
 }
 
 public func evaluateUpdate(current: AppVersion, release: GitHubRelease) throws -> AppUpdateCheckOutcome {
-    let offer = try selectUpdateAsset(from: release)
-    if offer.version > current {
-        return .available(offer)
+    let version = try releaseVersion(from: release)
+    if version <= current {
+        return .upToDate
     }
-    return .upToDate
+    let offer = try selectUpdateAsset(from: release)
+    return .available(offer)
 }
 
 public func koreanUpdateMessage(for error: Error) -> String {
@@ -234,6 +252,7 @@ public struct AppUpdateRunner: Sendable {
     public var feed: any AppUpdateFeed
     public var downloader: any AppUpdateDownloading
     public var installer: any AppUpdateInstalling
+    public var allowLocalAssetURLs: Bool
 
     public init(
         currentVersion: AppVersion,
@@ -241,7 +260,8 @@ public struct AppUpdateRunner: Sendable {
         installedAppURL: URL,
         feed: any AppUpdateFeed,
         downloader: any AppUpdateDownloading,
-        installer: any AppUpdateInstalling
+        installer: any AppUpdateInstalling,
+        allowLocalAssetURLs: Bool = false
     ) {
         self.currentVersion = currentVersion
         self.expectedBundleIdentifier = expectedBundleIdentifier
@@ -249,6 +269,7 @@ public struct AppUpdateRunner: Sendable {
         self.feed = feed
         self.downloader = downloader
         self.installer = installer
+        self.allowLocalAssetURLs = allowLocalAssetURLs
     }
 
     public func check() async throws -> AppUpdateCheckOutcome {
@@ -260,7 +281,7 @@ public struct AppUpdateRunner: Sendable {
         } catch {
             throw AppUpdateError.network
         }
-        let release = try parseGitHubRelease(data)
+        let release = try parseGitHubRelease(data, allowLocalFile: allowLocalAssetURLs)
         return try evaluateUpdate(current: currentVersion, release: release)
     }
 
