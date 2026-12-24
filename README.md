@@ -22,6 +22,21 @@ sirchr는 메뉴 막대에 머물다가, 기본 단축키 **⌥Space**를 누르
 
 레이아웃과 문구는 [DESIGN.md](DESIGN.md), [design/unified-mockup.html](design/unified-mockup.html), [design/settings-mockup.html](design/settings-mockup.html)에 있어요. 화면마다 어떻게 들어가는지는 [.cursor/skills/sirchr-feature-map/SKILL.md](.cursor/skills/sirchr-feature-map/SKILL.md)에 정리되어 있어요.
 
+## 설치
+
+sirchr 1.0은 Homebrew로만 설치해요. 배포는 [Homebrew tap](https://github.com/hangs0908/homebrew-tap)의 cask `sirchr`이고, 릴리스는 [v1.0](https://github.com/hangs0908/sirchr/releases/tag/v1.0)이에요.
+
+```sh
+brew trust hangs0908/tap
+brew install --cask hangs0908/tap/sirchr
+```
+
+`brew trust hangs0908/tap`은 이 서드파티 tap을 신뢰하도록 표시해요. 현재 Homebrew는 신뢰하지 않은 서드파티 tap의 cask를 거부하므로, 설치 전에 이 줄이 필요해요.
+
+처음 열 때 macOS가 앱을 막을 수 있어요. 그때는 **시스템 설정 > 개인정보 보호 및 보안**에서 **확인 없이 열기**를 눌러 주세요.
+
+업데이트는 설정의 **업데이트 확인** 버튼으로 앱 안에서 해요. `brew upgrade`는 업데이트에 쓰지 않아요.
+
 ## 이렇게 써요
 
 1. **⌥Space**를 누르거나 메뉴 막대 아이콘에서 **sirchr 열기**를 골라요. 창은 화면 가운데 위쪽에 떠요.
