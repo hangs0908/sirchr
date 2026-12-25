@@ -24,7 +24,7 @@ sirchr는 메뉴 막대에 머물다가, 기본 단축키 **⌥Space**를 누르
 
 ## 설치
 
-sirchr 1.0은 Homebrew로만 설치해요. 배포는 [Homebrew tap](https://github.com/hangs0908/homebrew-tap)의 cask `sirchr`이고, 릴리스는 [v1.0](https://github.com/hangs0908/sirchr/releases/tag/v1.0)이에요.
+권장 설치는 Homebrew예요. 배포는 [Homebrew tap](https://github.com/hangs0908/homebrew-tap)의 cask `sirchr`이고, 릴리스는 [v1.0](https://github.com/hangs0908/sirchr/releases/tag/v1.0)이에요.
 
 ```sh
 brew install hangs0908/tap/sirchr
@@ -33,6 +33,12 @@ brew install hangs0908/tap/sirchr
 처음 열면 macOS가 `"sirchr" Not Opened` 알림을 보여 줘요. 그 알림을 닫은 뒤 **시스템 설정 > 개인정보 보호 및 보안**으로 가서 **그래도 열기**를 눌러 주세요.
 
 업데이트는 설정의 **업데이트 확인** 버튼으로 앱 안에서 해요. `brew upgrade`는 업데이트에 쓰지 않아요.
+
+### DMG로 설치
+
+Homebrew를 쓰지 않으면 [최신 릴리스](https://github.com/hangs0908/sirchr/releases/latest)에서 `sirchr-<버전>.dmg`를 받아도 돼요. DMG를 연 뒤 sirchr를 **Applications**로 끌어다 놓으면 설치돼요.
+
+앱은 공증되어 있지 않아서, 처음 열면 macOS가 `"sirchr" Not Opened` 알림을 보여 줘요. 그 알림을 닫은 뒤 **시스템 설정 > 개인정보 보호 및 보안**으로 가서 **그래도 열기**를 눌러 주세요.
 
 ## 이렇게 써요
 
@@ -151,20 +157,24 @@ macOS 13 이상에서 빌드해요.
 swift test
 swift build -c release
 bash Scripts/make-app.sh
+bash Scripts/make-release.sh
 swiftlint --strict
 ```
 
-`Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. `SIRCHR_SHORT_VERSION`으로 번들 버전을 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, 이 스크립트를 실행해요.
+`Scripts/make-app.sh`는 `dist/sirchr.app`을 만들어요. 키체인에 `Neat Local Development` 서명 인증서가 있으면 그걸로 서명하고, 없으면 ad-hoc으로 서명해요. `SIRCHR_CODESIGN_IDENTITY`와 `SIRCHR_CODESIGN_KEYCHAIN`으로 바꿀 수 있어요. `SIRCHR_SHORT_VERSION`으로 번들 버전을 바꿀 수 있어요. GitHub Actions는 테스트, `swift build -c release`, SwiftLint, `Scripts/make-app.sh`, `Scripts/make-release.sh`를 실행해요.
+
+릴리스 자산은 `Scripts/make-release.sh` 하나로 만들어요. 이미 서명된 `dist/sirchr.app`을 `dist/sirchr-<버전>.zip`과 `dist/sirchr-<버전>.dmg`로 묶어요. zip은 Homebrew와 설정의 **업데이트 확인**이 받고, dmg는 앱과 Applications 바로가기가 들어 있는 읽기 전용 이미지예요. `Scripts/make-dmg.sh`는 그 dmg만 만들며, 앱을 다시 서명하지 않아요.
 
 설정 창의 **업데이트 확인**은 GitHub 최신 릴리스(`vX.Y`, 자산 `sirchr-X.Y.zip`)를 확인해요. 테스트할 때는 `SIRCHR_UPDATE_FEED_URL`에 로컬 JSON 파일 경로를 넣을 수 있어요. `SIRCHR_UPDATE_LOG`는 업데이트 로그 파일 경로이고, `SIRCHR_OPEN_SETTINGS=1`이면 실행할 때 설정 창을 열어요.
 
-배포용 서명은 키체인에 `Developer ID Application` 인증서가 있을 때 `SIRCHR_CODESIGN_IDENTITY`로 그 identity를 지정하면 돼요. 이때 hardened runtime과 timestamp를 붙여 서명해요. 공증은 스크립트에 넣지 않았어요. 서명한 앱을 `ditto -c -k --keepParent dist/sirchr.app dist/sirchr.zip`으로 묶고, `xcrun notarytool submit`으로 올린 뒤 `xcrun stapler staple dist/sirchr.app`으로 티켓을 붙이면 돼요. 인증서, 개인키, 비밀번호, Apple 계정 정보는 저장소나 CI에 넣지 마세요.
+배포용 서명은 키체인에 `Developer ID Application` 인증서가 있을 때 `SIRCHR_CODESIGN_IDENTITY`로 그 identity를 지정하면 돼요. 이때 hardened runtime과 timestamp를 붙여 서명해요. 공증은 스크립트에 넣지 않았어요. 서명한 앱은 `bash Scripts/make-release.sh`로 zip과 dmg를 만들기 전에, `xcrun notarytool submit`으로 올린 뒤 `xcrun stapler staple dist/sirchr.app`으로 티켓을 붙이면 돼요. 인증서, 개인키, 비밀번호, Apple 계정 정보는 저장소나 CI에 넣지 마세요.
 
 ### 폴더
 
 - `App/` — 메뉴 막대 앱, 검색 창, 설정, 단축키, 클립보드
 - `AppIcon/` — 앱 아이콘. `icon_1024x1024.png`가 원본이에요
 - `Sources/SirchrCore/` — 클립보드 저장, 검색, 단축키 규칙
+- `Scripts/` — 앱 번들, 릴리스 zip, DMG
 - `Tests/SirchrCoreTests/` — 기록 개수, 순서, 고정, 검색 묶음 테스트
 
 라이선스: MIT. Copyright (c) 2026 Hangjin (hangs0908). 자세한 내용은 [LICENSE](LICENSE)를 보세요.

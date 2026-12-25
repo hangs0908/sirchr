@@ -21,3 +21,5 @@ jobs:
           swiftlint --strict
       - name: Package the app
         run: bash Scripts/make-app.sh
+      - name: Package release assets
+        run: bash Scripts/make-release.sh
