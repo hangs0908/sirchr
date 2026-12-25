@@ -58,26 +58,194 @@ struct URLSessionUpdateDownloader: AppUpdateDownloading {
     func download(
         from url: URL,
         to destination: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
+        onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
     ) async throws {
         if url.isFileURL {
-            try FileManager.default.copyItem(at: url, to: destination)
-            onProgress(1)
+            try copyUpdateFile(from: url, to: destination, onProgress: onProgress)
             return
         }
         var request = URLRequest(url: url)
         request.setValue("sirchr", forHTTPHeaderField: "User-Agent")
-        onProgress(0)
-        let (temporary, response) = try await URLSession.shared.download(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
+        try await downloadUpdateHTTP(request: request, to: destination, onProgress: onProgress)
+    }
+}
+
+private func expectedByteCount(_ value: Int64) -> Int64? {
+    value > 0 ? value : (value == 0 ? 0 : nil)
+}
+
+private func replaceItem(at destination: URL, with temporary: URL) throws {
+    if FileManager.default.fileExists(atPath: destination.path) {
+        try FileManager.default.removeItem(at: destination)
+    }
+    try FileManager.default.moveItem(at: temporary, to: destination)
+}
+
+private func copyUpdateFile(
+    from source: URL,
+    to destination: URL,
+    onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
+) throws {
+    let sizeNumber = try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? NSNumber
+    let expected = expectedByteCount(sizeNumber?.int64Value ?? -1)
+    onProgress(AppUpdateDownloadProgress(bytesReceived: 0, bytesExpected: expected))
+
+    let temporary = destination.appendingPathExtension("partial")
+    if FileManager.default.fileExists(atPath: temporary.path) {
+        try FileManager.default.removeItem(at: temporary)
+    }
+    FileManager.default.createFile(atPath: temporary.path, contents: nil)
+
+    guard let input = InputStream(url: source),
+          let output = OutputStream(url: temporary, append: false) else {
+        throw AppUpdateError.network
+    }
+    input.open()
+    output.open()
+    defer {
+        input.close()
+        output.close()
+    }
+
+    let bufferSize = 64 * 1024
+    var buffer = [UInt8](repeating: 0, count: bufferSize)
+    var received: Int64 = 0
+    while true {
+        let read = input.read(&buffer, maxLength: bufferSize)
+        if read < 0 {
             throw AppUpdateError.network
         }
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
+        if read == 0 {
+            break
         }
-        try FileManager.default.moveItem(at: temporary, to: destination)
-        onProgress(1)
+        var written = 0
+        while written < read {
+            let wrote = buffer.withUnsafeBytes { raw -> Int in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return -1 }
+                return output.write(base.advanced(by: written), maxLength: read - written)
+            }
+            if wrote <= 0 {
+                throw AppUpdateError.network
+            }
+            written += wrote
+        }
+        received += Int64(read)
+        onProgress(AppUpdateDownloadProgress(bytesReceived: received, bytesExpected: expected))
+    }
+    if input.streamError != nil || output.streamError != nil {
+        throw AppUpdateError.network
+    }
+    try replaceItem(at: destination, with: temporary)
+    onProgress(AppUpdateDownloadProgress(bytesReceived: received, bytesExpected: expected ?? received))
+}
+
+private func downloadUpdateHTTP(
+    request: URLRequest,
+    to destination: URL,
+    onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
+) async throws {
+    let client = UpdateHTTPDownload(destination: destination, onProgress: onProgress)
+    try await client.run(request: request)
+}
+
+private final class UpdateHTTPDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let onProgress: @Sendable (AppUpdateDownloadProgress) -> Void
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var session: URLSession?
+    private var finished = false
+    private var httpStatus = 0
+    private var finishError: Error?
+    private var lastExpected: Int64?
+
+    init(
+        destination: URL,
+        onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
+    ) {
+        self.destination = destination
+        self.onProgress = onProgress
+    }
+
+    func run(request: URLRequest) async throws {
+        onProgress(AppUpdateDownloadProgress(bytesReceived: 0, bytesExpected: nil))
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.lock()
+            self.continuation = continuation
+            lock.unlock()
+            let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+            self.session = session
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        _ = session
+        _ = downloadTask
+        _ = bytesWritten
+        let expected = expectedByteCount(totalBytesExpectedToWrite)
+        lock.lock()
+        lastExpected = expected
+        lock.unlock()
+        onProgress(AppUpdateDownloadProgress(bytesReceived: totalBytesWritten, bytesExpected: expected))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        _ = session
+        httpStatus = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        do {
+            let temporary = destination.appendingPathExtension("partial")
+            if FileManager.default.fileExists(atPath: temporary.path) {
+                try FileManager.default.removeItem(at: temporary)
+            }
+            try FileManager.default.copyItem(at: location, to: temporary)
+            try replaceItem(at: destination, with: temporary)
+        } catch {
+            finishError = AppUpdateError.network
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            resume(.failure(error is AppUpdateError ? error : AppUpdateError.network))
+        } else if let finishError {
+            resume(.failure(finishError))
+        } else if !(200..<300).contains(httpStatus) {
+            resume(.failure(AppUpdateError.network))
+        } else {
+            lock.lock()
+            let expected = lastExpected
+            lock.unlock()
+            let received = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?
+                .int64Value ?? 0
+            onProgress(
+                AppUpdateDownloadProgress(
+                    bytesReceived: received,
+                    bytesExpected: expected ?? (received > 0 ? received : expected)
+                )
+            )
+            resume(.success(()))
+        }
+        session.finishTasksAndInvalidate()
+    }
+
+    private func resume(_ result: Result<Void, Error>) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished, let continuation else { return }
+        finished = true
+        self.continuation = nil
+        continuation.resume(with: result)
     }
 }
 
@@ -211,6 +379,8 @@ struct MacAppUpdateInstaller: AppUpdateInstalling {
 @MainActor
 final class AppUpdater {
     private let model: AppModel
+    private var session = AppUpdateSession()
+    private var lastLoggedStatus: String?
     private var task: Task<Void, Never>?
 
     init(model: AppModel) {
@@ -225,9 +395,19 @@ final class AppUpdater {
         }
     }
 
+    private func publish(_ mutate: (inout AppUpdateSession) -> Void) {
+        mutate(&session)
+        model.updatePhase = session.phase
+        if let status = session.phase.statusText, status != lastLoggedStatus {
+            lastLoggedStatus = status
+            AppUpdateLog.write(status)
+        }
+    }
+
     private func run() async {
-        model.updatePhase = .checking
-        AppUpdateLog.write("checking")
+        session = AppUpdateSession()
+        lastLoggedStatus = nil
+        publish { $0.startCheck() }
         do {
             let runner = try makeRunner()
             removeUpdateStagingLeftovers(in: runner.installedAppURL.deletingLastPathComponent())
@@ -238,25 +418,26 @@ final class AppUpdater {
             switch try await runner.check() {
             case .upToDate:
                 AppUpdateLog.write("up to date")
-                model.updatePhase = .upToDate
+                publish { $0.markUpToDate() }
             case .available(let offer):
                 AppUpdateLog.write("available \(offer.version) asset \(offer.assetName)")
-                model.updatePhase = .downloading(percent: 0)
-                try await runner.install(offer) { [weak model] fraction in
-                    let percent = Int((fraction * 100).rounded())
-                    Task { @MainActor in
-                        model?.updatePhase = .downloading(percent: min(100, max(0, percent)))
+                publish { $0.startDownload() }
+                let sink = UpdatePhaseSink(updater: self)
+                try await runner.install(
+                    offer,
+                    onProgress: { progress in
+                        sink.reportDownload(progress)
+                    },
+                    onInstalling: {
+                        await sink.startInstalling()
                     }
-                }
-                model.updatePhase = .installing
-                AppUpdateLog.write("signature ok")
+                )
                 AppUpdateLog.write("replaced \(runner.installedAppURL.path)")
                 try relaunch(runner.installedAppURL)
             }
         } catch {
             let message = koreanUpdateMessage(for: error)
-            AppUpdateLog.write("failed \(message)")
-            model.updatePhase = .failed(message)
+            publish { $0.fail(message) }
         }
     }
 
@@ -286,6 +467,14 @@ final class AppUpdater {
         )
     }
 
+    fileprivate func applyDownload(_ progress: AppUpdateDownloadProgress) {
+        publish { $0.reportDownload(progress) }
+    }
+
+    fileprivate func applyInstalling() {
+        publish { $0.startInstalling() }
+    }
+
     private func relaunch(_ app: URL) throws {
         AppUpdateLog.write("relaunching \(app.path)")
         let configuration = NSWorkspace.OpenConfiguration()
@@ -297,6 +486,26 @@ final class AppUpdater {
             DispatchQueue.main.async {
                 NSApp.terminate(nil)
             }
+        }
+    }
+}
+
+private final class UpdatePhaseSink: @unchecked Sendable {
+    private weak var updater: AppUpdater?
+
+    init(updater: AppUpdater) {
+        self.updater = updater
+    }
+
+    func reportDownload(_ progress: AppUpdateDownloadProgress) {
+        Task { @MainActor in
+            updater?.applyDownload(progress)
+        }
+    }
+
+    func startInstalling() async {
+        await MainActor.run {
+            updater?.applyInstalling()
         }
     }
 }

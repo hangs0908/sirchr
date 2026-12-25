@@ -49,16 +49,42 @@ struct SettingsUpdateCard: View {
                     .font(.system(size: 11))
                     .foregroundStyle(palette.danger)
             }
-            Text(status)
-                .font(.system(size: 11))
-                .foregroundStyle(statusColor)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(status)
+                    .font(.system(size: 11))
+                    .foregroundStyle(statusColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                progressBar
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var progressBar: some View {
+        switch model.updatePhase {
+        case .downloading(let percent):
+            if let percent {
+                ProgressView(value: Double(percent), total: 100)
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel("다운로드 진행률")
+                    .accessibilityValue("\(percent)%")
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel("다운로드 진행률")
+            }
+        case .installing:
+            ProgressView()
+                .progressViewStyle(.linear)
+                .accessibilityLabel("설치 진행")
+        default:
+            EmptyView()
+        }
     }
 
     private var statusColor: Color {
