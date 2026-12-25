@@ -58,7 +58,10 @@ public enum NameMatch {
         if foldedName == foldedQuery { return .exact }
         if foldedName.hasPrefix(foldedQuery) { return .prefix }
         if foldedName.contains(foldedQuery) { return .substring }
-        if HangulText.matches(name, query: needle) { return .choseong }
+        if needle.contains(where: { HangulText.isChoseongJamo($0) || HangulText.choseong(of: $0) != nil }),
+           HangulText.matches(name, query: needle) {
+            return .choseong
+        }
         if FuzzyMatch.matches(name: name, query: needle) { return .fuzzy }
         return nil
     }
@@ -111,7 +114,8 @@ enum FuzzyMatch {
                 return true
             }
         }
-        if characters.count > queryLength + maxDistance {
+        // App names are short. Sliding windows on long strings add cost without helping launch.
+        if characters.count <= 40, characters.count > queryLength + maxDistance {
             let window = queryLength
             let last = characters.count - window
             if last > 0 {

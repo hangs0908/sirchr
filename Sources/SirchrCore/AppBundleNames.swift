@@ -57,15 +57,24 @@ public enum AppBundleNames {
             includingPropertiesForKeys: nil
         ) else { return }
         for child in children where child.pathExtension == "lproj" {
+            let localization = child.deletingPathExtension().lastPathComponent
+            guard isKoreanOrEnglish(localization) else { continue }
             collectStrings(at: child.appendingPathComponent("InfoPlist.strings"), add: add)
             collectLoctable(at: child.appendingPathComponent("InfoPlist.loctable"), add: add)
         }
     }
 
+    private static func isKoreanOrEnglish(_ code: String) -> Bool {
+        let lowered = code.lowercased()
+        return lowered == "base"
+            || lowered == "ko" || lowered.hasPrefix("ko_") || lowered.hasPrefix("ko-")
+            || lowered == "en" || lowered.hasPrefix("en_") || lowered.hasPrefix("en-")
+    }
+
     private static func collectLoctable(at url: URL, add: (String?) -> Void) {
         guard let table = plistDictionary(at: url) else { return }
-        for (_, value) in table {
-            guard let language = value as? [String: Any] else { continue }
+        for (languageCode, value) in table {
+            guard isKoreanOrEnglish(languageCode), let language = value as? [String: Any] else { continue }
             add(language["CFBundleDisplayName"] as? String)
             add(language["CFBundleName"] as? String)
         }

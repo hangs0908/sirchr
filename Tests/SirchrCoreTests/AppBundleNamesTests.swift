@@ -44,7 +44,7 @@ final class AppBundleNamesTests: XCTestCase {
         XCTAssertTrue(names.contains("Calculator"))
         XCTAssertTrue(names.contains("계산기"))
         XCTAssertTrue(names.contains("Calc"))
-        XCTAssertTrue(names.contains("計算機"))
+        XCTAssertFalse(names.contains("計算機"))
 
         let resolved = AppBundleNames.resolve(bundleURL: bundle, preferredDisplayName: "Calculator")
         XCTAssertEqual(resolved.displayName, "Calculator")
