@@ -56,6 +56,52 @@ final class ClipboardImageCacheTests: XCTestCase {
         XCTAssertEqual(cache.totalCost, 20)
     }
 
+    func testReplaceKeySubtractsOldCost() {
+        let cache = ByteCostLRUCache<String>(byteLimit: 100)
+        cache.setValue("first", forKey: "a", cost: 40)
+        cache.setValue("second", forKey: "a", cost: 40)
+        XCTAssertEqual(cache.value(forKey: "a"), "second")
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertEqual(cache.totalCost, 40)
+
+        cache.setValue("b", forKey: "b", cost: 60)
+        XCTAssertEqual(cache.value(forKey: "a"), "second")
+        XCTAssertEqual(cache.value(forKey: "b"), "b")
+        XCTAssertEqual(cache.totalCost, 100)
+    }
+
+    func testExactFillToLimitKeepsBothItems() {
+        let cache = ByteCostLRUCache<String>(byteLimit: 100)
+        cache.setValue("a", forKey: "a", cost: 50)
+        cache.setValue("b", forKey: "b", cost: 50)
+        XCTAssertEqual(cache.value(forKey: "a"), "a")
+        XCTAssertEqual(cache.value(forKey: "b"), "b")
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertEqual(cache.totalCost, 100)
+    }
+
+    func testOversizedReplacementKeepsExistingValue() {
+        let cache = ByteCostLRUCache<String>(byteLimit: 50)
+        cache.setValue("keep", forKey: "k", cost: 20)
+        cache.setValue("huge", forKey: "k", cost: 80)
+        XCTAssertEqual(cache.value(forKey: "k"), "keep")
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertEqual(cache.totalCost, 20)
+    }
+
+    func testRandomInsertReplaceSequenceNeverExceedsLimit() {
+        var generator = SeededGenerator(seed: 0xC0FFEE)
+        let cache = ByteCostLRUCache<Int>(byteLimit: 100)
+        for step in 0..<400 {
+            let key = "k\(generator.next() % 8)"
+            let cost = Int(generator.next() % 80)
+            cache.setValue(step, forKey: key, cost: cost)
+            XCTAssertLessThanOrEqual(cache.totalCost, cache.byteLimit, "step \(step)")
+            XCTAssertGreaterThanOrEqual(cache.totalCost, 0, "step \(step)")
+            XCTAssertLessThanOrEqual(cache.count, 8, "step \(step)")
+        }
+    }
+
     #if canImport(ImageIO)
     func testDownsampledOutputPixelSizeRespectsTheMax() throws {
         let data = try pngData(width: 400, height: 240)
@@ -110,4 +156,17 @@ final class ClipboardImageCacheTests: XCTestCase {
         return data as Data
     }
     #endif
+}
+
+private struct SeededGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        self.state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
+    }
+
+    mutating func next() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1
+        return state
+    }
 }

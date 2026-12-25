@@ -34,6 +34,7 @@ struct DiskImage: NSViewRepresentable {
     }
 }
 
+@MainActor
 private enum DiskImageCache {
     private static let images = ByteCostLRUCache<NSImage>(byteLimit: ClipboardImageSizing.defaultByteLimit)
     private static var inflight: [String: [(NSImage?) -> Void]] = [:]
@@ -56,13 +57,11 @@ private enum DiskImageCache {
         Task {
             let decoded = await ClipboardImageDecoder.thumbnailOffMain(at: url, maxPixelSize: maxPixelSize)
             let image = decoded.map(Self.nsImage(from:))
-            await MainActor.run {
-                if let image, let decoded {
-                    images.setValue(image, forKey: key, cost: decoded.byteCost)
-                }
-                let waiters = inflight.removeValue(forKey: key) ?? []
-                waiters.forEach { $0(image) }
+            if let image, let decoded {
+                images.setValue(image, forKey: key, cost: decoded.byteCost)
             }
+            let waiters = inflight.removeValue(forKey: key) ?? []
+            waiters.forEach { $0(image) }
         }
     }
 
@@ -76,6 +75,7 @@ private enum DiskImageCache {
     }
 }
 
+@MainActor
 final class FittedImageView: NSView {
     var image: NSImage? {
         didSet { needsDisplay = true }

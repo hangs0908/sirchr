@@ -25,14 +25,15 @@ public enum ClipboardImageSizing {
     }
 }
 
-public final class ByteCostLRUCache<Value> {
+public final class ByteCostLRUCache<Value>: @unchecked Sendable {
     private struct Entry {
         var value: Value
         var cost: Int
     }
 
     public let byteLimit: Int
-    public private(set) var totalCost = 0
+    private let lock = NSLock()
+    private var storedTotalCost = 0
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
 
@@ -40,38 +41,53 @@ public final class ByteCostLRUCache<Value> {
         self.byteLimit = max(0, byteLimit)
     }
 
-    public var count: Int { entries.count }
+    public var totalCost: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedTotalCost
+    }
+
+    public var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.count
+    }
 
     public func value(forKey key: String) -> Value? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let entry = entries[key] else { return nil }
         touch(key)
         return entry.value
     }
 
     public func setValue(_ value: Value, forKey key: String, cost: Int) {
+        lock.lock()
+        defer { lock.unlock() }
         let cost = max(0, cost)
-        if entries[key] != nil {
-            removeValue(forKey: key)
-        }
+        // A replacement that cannot fit keeps the current entry.
         guard cost <= byteLimit else { return }
+        if entries[key] != nil {
+            removeValueLocked(forKey: key)
+        }
         evict(untilFree: cost)
         entries[key] = Entry(value: value, cost: cost)
         order.append(key)
-        totalCost += cost
+        storedTotalCost += cost
     }
 
     public func removeValue(forKey key: String) {
-        guard let entry = entries.removeValue(forKey: key) else { return }
-        totalCost -= entry.cost
-        if let index = order.firstIndex(of: key) {
-            order.remove(at: index)
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        removeValueLocked(forKey: key)
     }
 
     public func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
         entries.removeAll()
         order.removeAll()
-        totalCost = 0
+        storedTotalCost = 0
     }
 
     private func touch(_ key: String) {
@@ -80,9 +96,17 @@ public final class ByteCostLRUCache<Value> {
         order.append(key)
     }
 
+    private func removeValueLocked(forKey key: String) {
+        guard let entry = entries.removeValue(forKey: key) else { return }
+        storedTotalCost -= entry.cost
+        if let index = order.firstIndex(of: key) {
+            order.remove(at: index)
+        }
+    }
+
     private func evict(untilFree cost: Int) {
-        while totalCost + cost > byteLimit, let oldest = order.first {
-            removeValue(forKey: oldest)
+        while storedTotalCost + cost > byteLimit, let oldest = order.first {
+            removeValueLocked(forKey: oldest)
         }
     }
 }

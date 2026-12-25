@@ -4,7 +4,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 
-public struct ClipboardDecodedImage {
+public struct ClipboardDecodedImage: Sendable {
     public var cgImage: CGImage
     public var pixelWidth: Int
     public var pixelHeight: Int
