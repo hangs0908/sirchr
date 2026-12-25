@@ -212,6 +212,9 @@ public enum HangulText {
     public static func matches(_ name: String, query: String) -> Bool {
         let forms = [query, composeForSearch(query)]
         for form in forms where form.contains(where: isChoseongJamo) {
+            let letters = form.filter { !$0.isWhitespace }
+            // A single choseong matches too many names to be useful.
+            if letters.count < 2 { continue }
             if matchesComposed(name, query: form) { return true }
         }
         return false

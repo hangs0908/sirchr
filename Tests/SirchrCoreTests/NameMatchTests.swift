@@ -73,7 +73,9 @@ final class NameMatchTests: XCTestCase {
             query: "Calc",
             apps: [fuzzy, choseong, substring, prefix, exact]
         )
-        XCTAssertEqual(ranked, ["Calc", "Calculator", "MyCalc Pro", "Calk"])
+        // Fuzzy is a fallback, so Calk stays hidden while stricter Calc matches exist.
+        XCTAssertEqual(ranked, ["Calc", "Calculator", "MyCalc Pro"])
+        XCTAssertEqual(appTitles(query: "Calx", apps: [fuzzy]), ["Calk"])
 
         let choseongOverFuzzy = appTitles(
             query: "ㅋㅋㅌ",
@@ -146,6 +148,54 @@ final class NameMatchTests: XCTestCase {
     func testIgnoringAnAliasWouldMissTheOtherLanguage() {
         XCTAssertNil(NameMatch.rank(query: "계산기", names: ["Calculator"]))
         XCTAssertEqual(NameMatch.rank(query: "계산기", names: ["Calculator", "계산기"]), .exact)
+    }
+
+    func testTwoLetterTyposDoNotFuzzyMatch() {
+        XCTAssertNil(FuzzyMatch.maxDistance(for: 2))
+        XCTAssertFalse(FuzzyMatch.matches(name: "Notes", query: "Nt"))
+        XCTAssertTrue(appTitles(query: "Nt", apps: [notes, safari]).isEmpty)
+        XCTAssertTrue(appTitles(query: "Sx", apps: [safari, notes]).isEmpty)
+    }
+
+    func testLongQueriesAllowTwoCharacterTypos() {
+        XCTAssertEqual(FuzzyMatch.maxDistance(for: 8), 2)
+        XCTAssertEqual(FuzzyMatch.maxDistance(for: 10), 2)
+        XCTAssertEqual(FuzzyMatch.damerauLevenshtein("calculator", "calcxlator", limit: 2), 1)
+        XCTAssertEqual(FuzzyMatch.damerauLevenshtein("calculator", "calxulatox", limit: 3), 2)
+        XCTAssertTrue(FuzzyMatch.matches(name: "Calculator", query: "calxulatox"))
+        XCTAssertEqual(
+            appTitles(query: "calxulatox", apps: [calculatorEnglishDisplay, safari, notes]),
+            ["Calculator"]
+        )
+        XCTAssertFalse(FuzzyMatch.matches(name: "Calculator", query: "cxlxulatox"))
+    }
+
+    func testComposingJamoVowelFindsTheApp() {
+        XCTAssertEqual(HangulText.compose("ㅋㅏ"), "카")
+        XCTAssertEqual(HangulText.composeForSearch("ㅋㅏ"), "카")
+        XCTAssertEqual(appTitles(query: "ㅋㅏ", apps: [kakao, calculator, safari]), ["카카오톡"])
+        XCTAssertEqual(NameMatch.rank(query: "ㅋㅏ", name: "카카오톡"), .prefix)
+    }
+
+    func testFullComposeCandidateFindsNamesThatSearchComposeLeavesSplit() {
+        XCTAssertEqual(HangulText.compose("가ㄱ나"), "각나")
+        XCTAssertEqual(HangulText.composeForSearch("가ㄱ나"), "가ㄱ나")
+        let app = AppEntry(name: "각나라", path: "/Apps/Gaknara.app")
+        XCTAssertEqual(appTitles(query: "가ㄱ나", apps: [app, safari]), ["각나라"])
+    }
+
+    func testLegacyAppEntryJSONWithoutAliasesDecodes() throws {
+        let json = Data(#"{"name":"Safari","path":"/Applications/Safari.app"}"#.utf8)
+        let entry = try JSONDecoder().decode(AppEntry.self, from: json)
+        XCTAssertEqual(entry.name, "Safari")
+        XCTAssertEqual(entry.path, "/Applications/Safari.app")
+        XCTAssertEqual(entry.aliases, [])
+    }
+
+    func testSingleChoseongDoesNotMatch() {
+        XCTAssertFalse(HangulText.matches("카카오톡", query: "ㄱ"))
+        XCTAssertFalse(HangulText.matches("계산기", query: "ㄱ"))
+        XCTAssertTrue(appTitles(query: "ㄱ").isEmpty)
     }
 
     private func appTitles(query: String, apps: [AppEntry]? = nil) -> [String] {

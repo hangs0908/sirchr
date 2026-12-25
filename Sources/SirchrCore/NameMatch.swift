@@ -14,12 +14,12 @@ public enum MatchRank: Int, Comparable, Sendable {
 }
 
 public enum NameMatch {
-    public static func rank(query: String, names: [String]) -> MatchRank? {
+    public static func rank(query: String, names: [String], allowingFuzzy: Bool = true) -> MatchRank? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         var best: MatchRank?
         for name in names {
-            guard let rank = rank(query: trimmed, name: name) else { continue }
+            guard let rank = rank(query: trimmed, name: name, allowingFuzzy: allowingFuzzy) else { continue }
             if best == nil || rank < best! {
                 best = rank
             }
@@ -28,13 +28,13 @@ public enum NameMatch {
         return best
     }
 
-    public static func rank(query: String, name: String) -> MatchRank? {
+    public static func rank(query: String, name: String, allowingFuzzy: Bool = true) -> MatchRank? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let candidates = queryCandidates(trimmed)
         var best: MatchRank?
         for needle in candidates {
-            guard let rank = rankComposed(query: needle, name: name) else { continue }
+            guard let rank = rankComposed(query: needle, name: name, allowingFuzzy: allowingFuzzy) else { continue }
             if best == nil || rank < best! {
                 best = rank
             }
@@ -52,7 +52,7 @@ public enum NameMatch {
         return candidates
     }
 
-    private static func rankComposed(query needle: String, name: String) -> MatchRank? {
+    private static func rankComposed(query needle: String, name: String, allowingFuzzy: Bool) -> MatchRank? {
         let foldedName = fold(name)
         let foldedQuery = fold(needle)
         if foldedName == foldedQuery { return .exact }
@@ -62,7 +62,7 @@ public enum NameMatch {
            HangulText.matches(name, query: needle) {
             return .choseong
         }
-        if FuzzyMatch.matches(name: name, query: needle) { return .fuzzy }
+        if allowingFuzzy, FuzzyMatch.matches(name: name, query: needle) { return .fuzzy }
         return nil
     }
 
@@ -82,7 +82,8 @@ enum FuzzyMatch {
            damerauLevenshtein(foldedName, foldedQuery, limit: maxDistance) <= maxDistance {
             return true
         }
-        if prefixOrWindowMatch(foldedName, query: foldedQuery, maxDistance: maxDistance) {
+        // Prefix typos need a longer query. Three-letter prefix edits match unrelated apps.
+        if queryLength >= 4, prefixMatch(foldedName, query: foldedQuery, maxDistance: maxDistance) {
             return true
         }
         for word in foldedName.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" }) {
@@ -102,7 +103,8 @@ enum FuzzyMatch {
         return 2
     }
 
-    private static func prefixOrWindowMatch(_ name: String, query: String, maxDistance: Int) -> Bool {
+    /// Typo against the start of a longer name. Interior sliding windows are not used.
+    private static func prefixMatch(_ name: String, query: String, maxDistance: Int) -> Bool {
         let characters = Array(name)
         let queryLength = query.count
         let minLength = max(1, queryLength - maxDistance)
@@ -112,19 +114,6 @@ enum FuzzyMatch {
             let prefix = String(characters.prefix(length))
             if damerauLevenshtein(prefix, query, limit: maxDistance) <= maxDistance {
                 return true
-            }
-        }
-        // App names are short. Sliding windows on long strings add cost without helping launch.
-        if characters.count <= 40, characters.count > queryLength + maxDistance {
-            let window = queryLength
-            let last = characters.count - window
-            if last > 0 {
-                for start in 1...last {
-                    let slice = String(characters[start..<(start + window)])
-                    if damerauLevenshtein(slice, query, limit: maxDistance) <= maxDistance {
-                        return true
-                    }
-                }
             }
         }
         return false

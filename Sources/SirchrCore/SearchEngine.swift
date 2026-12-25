@@ -196,9 +196,18 @@ public enum SearchEngine {
     }
 
     private static func rankedApps(_ apps: [AppEntry], query: String) -> [SearchHit] {
+        let strict = rankedAppHits(apps, query: query, allowingFuzzy: false)
+        if !strict.isEmpty { return strict }
+        return rankedAppHits(apps, query: query, allowingFuzzy: true)
+    }
+
+    private static func rankedAppHits(_ apps: [AppEntry], query: String, allowingFuzzy: Bool) -> [SearchHit] {
         apps.compactMap { app -> (SearchHit, MatchRank)? in
             let names = [app.name] + app.aliases
-            guard let rank = NameMatch.rank(query: query, names: names) else { return nil }
+            guard let rank = NameMatch.rank(query: query, names: names, allowingFuzzy: allowingFuzzy) else {
+                return nil
+            }
+            if !allowingFuzzy, rank == .fuzzy { return nil }
             return (.app(app), rank)
         }
         .sorted(by: rankedBefore)
@@ -206,9 +215,22 @@ public enum SearchEngine {
     }
 
     private static func rankedSettings(_ settings: [SettingsPane], query: String) -> [SearchHit] {
-        settings.compactMap { pane -> (SearchHit, MatchRank)? in
-            let names = [pane.name] + pane.keywords
-            guard let rank = NameMatch.rank(query: query, names: names) else { return nil }
+        let strict = settings.compactMap { pane -> (SearchHit, MatchRank)? in
+            if let rank = NameMatch.rank(query: query, name: pane.name, allowingFuzzy: false) {
+                return (.settings(pane), rank)
+            }
+            // Keywords stay substring-only. Choseong and fuzzy on keywords flooded settings results.
+            if pane.keywords.contains(where: { TextMatch.contains($0, query: query) }) {
+                return (.settings(pane), .substring)
+            }
+            return nil
+        }
+        .sorted(by: rankedBefore)
+        .map(\.0)
+        if !strict.isEmpty { return strict }
+        return settings.compactMap { pane -> (SearchHit, MatchRank)? in
+            guard let rank = NameMatch.rank(query: query, name: pane.name, allowingFuzzy: true),
+                  rank == .fuzzy else { return nil }
             return (.settings(pane), rank)
         }
         .sorted(by: rankedBefore)
