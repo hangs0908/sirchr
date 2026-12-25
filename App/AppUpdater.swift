@@ -380,6 +380,7 @@ struct MacAppUpdateInstaller: AppUpdateInstalling {
 final class AppUpdater {
     private let model: AppModel
     private var session = AppUpdateSession()
+    private var lastLoggedStatus: String?
     private var task: Task<Void, Never>?
 
     init(model: AppModel) {
@@ -397,13 +398,15 @@ final class AppUpdater {
     private func publish(_ mutate: (inout AppUpdateSession) -> Void) {
         mutate(&session)
         model.updatePhase = session.phase
-        if let status = session.phase.statusText {
+        if let status = session.phase.statusText, status != lastLoggedStatus {
+            lastLoggedStatus = status
             AppUpdateLog.write(status)
         }
     }
 
     private func run() async {
         session = AppUpdateSession()
+        lastLoggedStatus = nil
         publish { $0.startCheck() }
         do {
             let runner = try makeRunner()
