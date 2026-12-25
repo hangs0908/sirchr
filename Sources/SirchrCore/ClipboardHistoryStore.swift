@@ -215,7 +215,7 @@ public final class ClipboardHistoryStore {
         guard records[index].pinned != pinned else { return }
         let previous = records
         records[index].pinned = pinned
-        records[index].pinnedAt = pinned ? date : nil
+        records[index].pinnedAt = pinned ? Self.storagePrecision(date) : nil
         let trimmed = Self.keepingCapacity(records)
         let kept = Set(trimmed.map(\.id))
         let removed = records.filter { !kept.contains($0.id) }
@@ -336,6 +336,12 @@ public final class ClipboardHistoryStore {
             return
         }
         records = Self.keepingCapacity(snapshot.records)
+    }
+
+    /// JSON history stores dates as milliseconds since 1970.
+    static func storagePrecision(_ date: Date) -> Date {
+        let milliseconds = (date.timeIntervalSince1970 * 1000).rounded(.towardZero)
+        return Date(timeIntervalSince1970: milliseconds / 1000)
     }
 
     /// Unpinned items stay newest-first and are capped at `capacity`.

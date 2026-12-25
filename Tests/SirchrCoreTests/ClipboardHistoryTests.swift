@@ -278,6 +278,18 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertNil(reloaded.records.first { $0.id == first.id }?.pinnedAt)
     }
 
+    func testPinnedAtSurvivesSaveAndReloadBitExactly() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let copiedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let record = try store.addText("고정 왕복", sourceApp: "메모", at: copiedAt)
+        try store.setPinned(true, id: record.id)
+        let before = store.records
+        XCTAssertNotNil(before.first?.pinnedAt)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records, before)
+    }
+
     func testLegacyHistoryWithoutPinnedLoadsAsUnpinned() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let json = """

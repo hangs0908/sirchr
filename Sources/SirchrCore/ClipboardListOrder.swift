@@ -8,10 +8,6 @@ public enum ClipboardListOrder {
         return pinned + unpinned
     }
 
-    public static func showsDivider(in records: [ClipboardRecord]) -> Bool {
-        records.contains(where: \.pinned) && records.contains { !$0.pinned }
-    }
-
     public static func showsDivider(before hit: SearchHit, previous: SearchHit?) -> Bool {
         guard case .clipboard(let record) = hit, !record.pinned else { return false }
         guard case .clipboard(let previousRecord) = previous else { return false }
