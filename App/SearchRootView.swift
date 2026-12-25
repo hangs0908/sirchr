@@ -185,45 +185,54 @@ struct SearchRootView: View {
         let selected = model.selectedHit?.id == hit.id
         let hovered = hoveredID == hit.id && !selected
         let showIndex = model.trimmedQuery.isEmpty && number > 0
-        return HStack(spacing: 8) {
-            if showIndex {
-                Text(verbatim: String(number))
-                    .font(.system(size: 11))
-                    .frame(width: 16, alignment: .trailing)
-                    .foregroundStyle(selected ? palette.onSelection : palette.secondary)
+        return VStack(alignment: .leading, spacing: 1) {
+            if showsPinDivider(before: hit) {
+                hairline.padding(.horizontal, 8).padding(.vertical, 4).accessibilityHidden(true)
             }
-            rowIcon(hit, selected: selected)
-            highlighted(hit.title, query: model.trimmedQuery, selected: selected)
-                .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if case .clipboard(let record) = hit, record.pinned {
-                ClipboardPinMark(selected: selected, onSelection: palette.onSelection, secondary: palette.secondary)
+            HStack(spacing: 8) {
+                if showIndex {
+                    Text(verbatim: String(number))
+                        .font(.system(size: 11))
+                        .frame(width: 16, alignment: .trailing)
+                        .foregroundStyle(selected ? palette.onSelection : palette.secondary)
+                }
+                rowIcon(hit, selected: selected)
+                highlighted(hit.title, query: model.trimmedQuery, selected: selected)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if case .clipboard(let record) = hit, record.pinned {
+                    ClipboardPinMark(selected: selected, onSelection: palette.onSelection, secondary: palette.secondary)
+                }
+                if case .clipboard(let record) = hit, record.kind == .image {
+                    DiskImage(url: model.history.imageURL(for: record), label: "이미지 썸네일")
+                        .frame(width: 28, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3)
+                                .stroke(palette.separator, lineWidth: 0.5)
+                        )
+                }
             }
-            if case .clipboard(let record) = hit, record.kind == .image {
-                DiskImage(url: model.history.imageURL(for: record), label: "이미지 썸네일")
-                    .frame(width: 28, height: 20)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 3)
-                            .stroke(palette.separator, lineWidth: 0.5)
-                    )
-            }
+            .padding(.horizontal, 8)
+            .frame(height: 36)
+            .background(rowBackground(selected: selected, hovered: hovered))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(selectionRing(selected: selected))
+            .contentShape(Rectangle())
+            .onHover { hoveredID = $0 ? hit.id : (hoveredID == hit.id ? nil : hoveredID) }
+            .onTapGesture { activateSearchHit(hit, model: model) }
+            .modifier(ClipboardPinMenu(hit: hit, model: model))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .id(hit.id)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 36)
-        .background(rowBackground(selected: selected, hovered: hovered))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(selectionRing(selected: selected))
-        .contentShape(Rectangle())
-        .onHover { hoveredID = $0 ? hit.id : (hoveredID == hit.id ? nil : hoveredID) }
-        .onTapGesture { activateSearchHit(hit, model: model) }
-        .modifier(ClipboardPinMenu(hit: hit, model: model))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .id(hit.id)
     }
 
+    private func showsPinDivider(before hit: SearchHit) -> Bool {
+        guard let index = model.result.hits.firstIndex(where: { $0.id == hit.id }), index > 0 else { return false }
+        return ClipboardListOrder.showsDivider(before: hit, previous: model.result.hits[index - 1])
+    }
     @ViewBuilder
     private func rowIcon(_ hit: SearchHit, selected: Bool) -> some View {
         switch hit {

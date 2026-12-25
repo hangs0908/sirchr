@@ -204,6 +204,80 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertFalse(reloaded.records.contains(where: \.pinned))
     }
 
+    func testLegacyPinnedHistoryUsesCopiedAtAsPinnedAt() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "records" : [
+            {
+              "byteCount" : 6,
+              "copiedAt" : 1700000002000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE1",
+              "kind" : "text",
+              "pinned" : true,
+              "sourceApp" : "메모",
+              "text" : "먼저 고정"
+            },
+            {
+              "byteCount" : 8,
+              "copiedAt" : 1700000001000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE2",
+              "kind" : "text",
+              "pinned" : true,
+              "sourceApp" : "메모",
+              "text" : "나중 복사"
+            },
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000003000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE3",
+              "kind" : "text",
+              "sourceApp" : "메모",
+              "text" : "일반"
+            }
+          ]
+        }
+        """
+        try Data(json.utf8).write(to: directory.appendingPathComponent("history.json"))
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.map(\.text), ["먼저 고정", "나중 복사", "일반"])
+        XCTAssertEqual(store.records[0].pinnedAt, Date(timeIntervalSince1970: 1_700_000_002))
+        XCTAssertEqual(store.records[1].pinnedAt, Date(timeIntervalSince1970: 1_700_000_001))
+        XCTAssertNil(store.records[2].pinnedAt)
+        XCTAssertEqual(
+            ClipboardListOrder.ordered(store.records).map(\.text),
+            ["먼저 고정", "나중 복사", "일반"]
+        )
+    }
+
+    func testPinStoresPinnedAtAndUnpinClearsIt() throws {
+        let store = try ClipboardHistoryStore(directory: directory)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = try store.addText("알파", sourceApp: "메모", at: base)
+        let second = try store.addText("베타", sourceApp: "메모", at: base.addingTimeInterval(10))
+        try store.setPinned(true, id: first.id, at: base.addingTimeInterval(20))
+        try store.setPinned(true, id: second.id, at: base.addingTimeInterval(30))
+
+        XCTAssertEqual(store.records.first { $0.id == first.id }?.pinnedAt, base.addingTimeInterval(20))
+        XCTAssertEqual(store.records.first { $0.id == second.id }?.pinnedAt, base.addingTimeInterval(30))
+        XCTAssertEqual(
+            ClipboardListOrder.ordered(store.records).map(\.text),
+            ["베타", "알파"]
+        )
+
+        try store.setPinned(false, id: first.id)
+        XCTAssertEqual(store.records.first { $0.id == first.id }?.pinned, false)
+        XCTAssertNil(store.records.first { $0.id == first.id }?.pinnedAt)
+        XCTAssertEqual(
+            ClipboardListOrder.ordered(store.records).map(\.text),
+            ["베타", "알파"]
+        )
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.first { $0.id == second.id }?.pinnedAt, base.addingTimeInterval(30))
+        XCTAssertNil(reloaded.records.first { $0.id == first.id }?.pinnedAt)
+    }
+
     func testLegacyHistoryWithoutPinnedLoadsAsUnpinned() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let json = """
