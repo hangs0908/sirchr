@@ -36,11 +36,25 @@ public enum SearchScope: String, Equatable, Codable, CaseIterable {
 public struct AppEntry: Equatable, Hashable, Codable, Identifiable, Sendable {
     public var name: String
     public var path: String
+    /// Other names for the same app, such as the English bundle name or a localized title.
+    public var aliases: [String]
     public var id: String { path }
 
-    public init(name: String, path: String) {
+    public init(name: String, path: String, aliases: [String] = []) {
         self.name = name
         self.path = path
+        self.aliases = aliases
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        path = try container.decode(String.self, forKey: .path)
+        aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, path, aliases
     }
 }
 
@@ -146,23 +160,17 @@ public enum SearchEngine {
         }
         var sections: [SearchSection] = []
         if includeApps {
-            let appHits = ranked(apps.map { SearchHit.app($0) }, query: trimmed) { hit in
-                guard case .app(let app) = hit else { return false }
-                return TextMatch.contains(app.name, query: trimmed)
-            }
+            let appHits = rankedApps(apps, query: trimmed)
             if !appHits.isEmpty {
                 sections.append(SearchSection(kind: .apps, hits: appHits))
             }
-            let settingHits = ranked(settings.map { SearchHit.settings($0) }, query: trimmed) { hit in
-                guard case .settings(let pane) = hit else { return false }
-                if TextMatch.contains(pane.name, query: trimmed) { return true }
-                return pane.keywords.contains { TextMatch.contains($0, query: trimmed) }
-            }
+            let settingHits = rankedSettings(settings, query: trimmed)
             if !settingHits.isEmpty {
                 sections.append(SearchSection(kind: .settings, hits: settingHits))
             }
         }
         if includeClipboard {
+            // Clipboard text stays substring-only so a short choseong or typo does not flood history.
             let clips = ClipboardListOrder.ordered(clipboard.filter { record in
                 record.kind == .text && TextMatch.contains(record.text ?? "", query: trimmed)
             }).map { SearchHit.clipboard($0) }
@@ -187,24 +195,54 @@ public enum SearchEngine {
         )
     }
 
-    private static func ranked(
-        _ hits: [SearchHit],
-        query: String,
-        matching: (SearchHit) -> Bool
-    ) -> [SearchHit] {
-        hits.filter(matching).sorted { lhs, rhs in
-            let left = rank(lhs.title, query: query)
-            let right = rank(rhs.title, query: query)
-            if left != right { return left < right }
-            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-        }
+    private static func rankedApps(_ apps: [AppEntry], query: String) -> [SearchHit] {
+        let strict = rankedAppHits(apps, query: query, allowingFuzzy: false)
+        if !strict.isEmpty { return strict }
+        return rankedAppHits(apps, query: query, allowingFuzzy: true)
     }
 
-    private static func rank(_ title: String, query: String) -> Int {
-        let ranges = TextMatch.ranges(in: title, query: query)
-        if ranges.first?.lowerBound == title.startIndex { return 0 }
-        if !ranges.isEmpty { return 1 }
-        return 2
+    private static func rankedAppHits(_ apps: [AppEntry], query: String, allowingFuzzy: Bool) -> [SearchHit] {
+        apps.compactMap { app -> (SearchHit, MatchRank)? in
+            let names = [app.name] + app.aliases
+            guard let rank = NameMatch.rank(query: query, names: names, allowingFuzzy: allowingFuzzy) else {
+                return nil
+            }
+            if !allowingFuzzy, rank == .fuzzy { return nil }
+            return (.app(app), rank)
+        }
+        .sorted(by: rankedBefore)
+        .map(\.0)
+    }
+
+    private static func rankedSettings(_ settings: [SettingsPane], query: String) -> [SearchHit] {
+        let strict = settings.compactMap { pane -> (SearchHit, MatchRank)? in
+            if let rank = NameMatch.rank(query: query, name: pane.name, allowingFuzzy: false) {
+                return (.settings(pane), rank)
+            }
+            // Keywords stay substring-only. Choseong and fuzzy on keywords flooded settings results.
+            if pane.keywords.contains(where: { TextMatch.contains($0, query: query) }) {
+                return (.settings(pane), .substring)
+            }
+            return nil
+        }
+        .sorted(by: rankedBefore)
+        .map(\.0)
+        if !strict.isEmpty { return strict }
+        return settings.compactMap { pane -> (SearchHit, MatchRank)? in
+            guard let rank = NameMatch.rank(query: query, name: pane.name, allowingFuzzy: true),
+                  rank == .fuzzy else { return nil }
+            return (.settings(pane), rank)
+        }
+        .sorted(by: rankedBefore)
+        .map(\.0)
+    }
+
+    private static func rankedBefore(
+        _ lhs: (SearchHit, MatchRank),
+        _ rhs: (SearchHit, MatchRank)
+    ) -> Bool {
+        if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
+        return lhs.0.title.localizedStandardCompare(rhs.0.title) == .orderedAscending
     }
 }
 

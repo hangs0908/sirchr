@@ -37,9 +37,22 @@ enum AppIndex {
         for url in urls where url.pathExtension.lowercased() == "app" {
             let path = url.standardizedFileURL.path
             guard path != ownPath, seen.insert(path).inserted else { continue }
-            let name = displayName(for: url)
-            guard !name.isEmpty else { continue }
-            entries.append(AppEntry(name: name, path: path))
+            let resolved = AppBundleNames.resolve(
+                bundleURL: url,
+                preferredDisplayName: displayName(for: url)
+            )
+            guard !resolved.displayName.isEmpty else { continue }
+            var aliases = resolved.aliases
+            var finderName = FileManager.default.displayName(atPath: path)
+            if finderName.lowercased().hasSuffix(".app") {
+                finderName = String(finderName.dropLast(4))
+            }
+            if !finderName.isEmpty,
+               finderName.caseInsensitiveCompare(resolved.displayName) != .orderedSame,
+               !aliases.contains(where: { $0.caseInsensitiveCompare(finderName) == .orderedSame }) {
+                aliases.append(finderName)
+            }
+            entries.append(AppEntry(name: resolved.displayName, path: path, aliases: aliases))
         }
         return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
