@@ -16,9 +16,7 @@ enum AppIndex {
     }
 
     static func appsForOpen() -> [AppEntry] {
-        let apps = cache.snapshot()
-        cache.refresh()
-        return apps
+        cache.appsForOpen()
     }
 
     static func load() -> [AppEntry] {

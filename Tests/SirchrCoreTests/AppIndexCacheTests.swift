@@ -18,19 +18,44 @@ final class AppIndexCacheTests: XCTestCase {
         XCTAssertEqual(scans.value, 0)
     }
 
+    func testOpenReturnsCachedSnapshotWithoutWaitingForLoader() {
+        let safari = AppEntry(name: "Safari", path: "/Applications/Safari.app")
+        let release = DispatchSemaphore(value: 0)
+        let loaderStarted = expectation(description: "background loader started")
+        let cache = AppIndexCache(
+            initial: [safari],
+            loader: {
+                loaderStarted.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+                return []
+            },
+            publish: { _ in }
+        )
+
+        let started = Date()
+        let opened = cache.appsForOpen()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        XCTAssertEqual(opened, [safari])
+        wait(for: [loaderStarted], timeout: 2)
+        release.signal()
+    }
+
     func testBackgroundRefreshUpdatesCache() {
         let safari = AppEntry(name: "Safari", path: "/Applications/Safari.app")
         let notes = AppEntry(name: "Notes", path: "/Applications/Notes.app")
         let published = expectation(description: "published refreshed apps")
         let publishedApps = AppBox()
+        let holder = CacheHolder()
         let cache = AppIndexCache(
             initial: [safari],
             loader: { [notes] },
             publish: { apps in
+                XCTAssertEqual(holder.cache?.snapshot(), apps)
                 publishedApps.value = apps
                 published.fulfill()
             }
         )
+        holder.cache = cache
 
         XCTAssertTrue(cache.refresh())
         wait(for: [published], timeout: 2)
@@ -40,14 +65,17 @@ final class AppIndexCacheTests: XCTestCase {
 
     func testConcurrentRefreshRequestsCoalesce() {
         let started = expectation(description: "scan started")
-        let published = expectation(description: "scan published")
+        let published = expectation(description: "scans published")
+        published.expectedFulfillmentCount = 2
         let release = DispatchSemaphore(value: 0)
         let state = ScanState()
         let cache = AppIndexCache(
             loader: {
                 state.enter()
-                started.fulfill()
-                release.wait()
+                if state.scans == 1 {
+                    started.fulfill()
+                    release.wait()
+                }
                 state.leave()
                 return [AppEntry(name: "Safari", path: "/Applications/Safari.app")]
             },
@@ -62,9 +90,47 @@ final class AppIndexCacheTests: XCTestCase {
         XCTAssertFalse(cache.refresh())
         release.signal()
         wait(for: [published], timeout: 2)
-        XCTAssertEqual(state.scans, 1)
+        XCTAssertEqual(state.scans, 2)
         XCTAssertEqual(state.maxConcurrent, 1)
         XCTAssertEqual(cache.snapshot().map(\.name), ["Safari"])
+    }
+
+    func testRefreshDuringScanRerunsOnceAndPicksUpNewApp() {
+        let safari = AppEntry(name: "Safari", path: "/Applications/Safari.app")
+        let notes = AppEntry(name: "Notes", path: "/Users/lume/Applications/Notes.app")
+        let installed = AppBox(initial: [safari])
+        let started = expectation(description: "first scan started")
+        let published = expectation(description: "rerun published")
+        published.expectedFulfillmentCount = 2
+        let release = DispatchSemaphore(value: 0)
+        let state = ScanState()
+        let cache = AppIndexCache(
+            initial: [safari],
+            loader: {
+                state.enter()
+                let snapshot = installed.value
+                if state.scans == 1 {
+                    started.fulfill()
+                    release.wait()
+                }
+                state.leave()
+                return snapshot
+            },
+            publish: { _ in
+                published.fulfill()
+            }
+        )
+
+        XCTAssertTrue(cache.refresh())
+        wait(for: [started], timeout: 2)
+        installed.value = [safari, notes]
+        XCTAssertFalse(cache.refresh())
+        XCTAssertFalse(cache.refresh())
+        release.signal()
+        wait(for: [published], timeout: 2)
+        XCTAssertEqual(state.scans, 2)
+        XCTAssertEqual(state.maxConcurrent, 1)
+        XCTAssertEqual(cache.snapshot(), [safari, notes])
     }
 }
 
@@ -87,7 +153,11 @@ private final class Counter: @unchecked Sendable {
 
 private final class AppBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var stored: [AppEntry] = []
+    private var stored: [AppEntry]
+
+    init(initial: [AppEntry] = []) {
+        stored = initial
+    }
 
     var value: [AppEntry] {
         get {
@@ -101,6 +171,10 @@ private final class AppBox: @unchecked Sendable {
             lock.unlock()
         }
     }
+}
+
+private final class CacheHolder: @unchecked Sendable {
+    var cache: AppIndexCache?
 }
 
 private final class ScanState: @unchecked Sendable {

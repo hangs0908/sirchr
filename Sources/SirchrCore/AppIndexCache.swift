@@ -8,6 +8,7 @@ public final class AppIndexCache: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: [AppEntry]
     private var inFlight = false
+    private var pending = false
     private let queue: DispatchQueue
     private let loader: Loader
     private let publish: Publish
@@ -30,11 +31,20 @@ public final class AppIndexCache: @unchecked Sendable {
         return cached
     }
 
+    /// Returns the cached list immediately and refreshes in the background.
+    public func appsForOpen() -> [AppEntry] {
+        let apps = snapshot()
+        refresh()
+        return apps
+    }
+
     /// Starts a background scan unless one is already running. Returns whether a scan started.
+    /// A request that arrives during a scan sets a pending rerun instead of starting a second scan.
     @discardableResult
     public func refresh() -> Bool {
         lock.lock()
         if inFlight {
+            pending = true
             lock.unlock()
             return false
         }
@@ -47,11 +57,20 @@ public final class AppIndexCache: @unchecked Sendable {
     }
 
     private func runRefresh() {
-        let loaded = loader()
-        lock.lock()
-        cached = loaded
-        inFlight = false
-        lock.unlock()
-        publish(loaded)
+        while true {
+            let loaded = loader()
+            lock.lock()
+            cached = loaded
+            let rerun = pending
+            pending = false
+            if !rerun {
+                inFlight = false
+            }
+            lock.unlock()
+            publish(loaded)
+            if !rerun {
+                return
+            }
+        }
     }
 }
