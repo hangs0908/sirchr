@@ -63,7 +63,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        model.apps = AppIndex.load()
+        AppIndex.start()
         model.accessibilityTrusted = Accessibility.isTrusted
         monitor.onBlocked = { [weak self] blocked in
             DispatchQueue.main.async {
@@ -108,7 +108,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         rememberPreviousApp()
-        model.apps = AppIndex.load()
+        model.apps = AppIndex.appsForOpen()
         model.accessibilityTrusted = Accessibility.isTrusted
         model.prepareForOpen()
         placeSearchPanel()

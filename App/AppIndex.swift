@@ -2,6 +2,25 @@ import AppKit
 import SirchrCore
 
 enum AppIndex {
+    private static let cache = AppIndexCache(
+        loader: { load() },
+        publish: { apps in
+            DispatchQueue.main.async {
+                AppModel.shared.apps = apps
+            }
+        }
+    )
+
+    static func start() {
+        cache.refresh()
+    }
+
+    static func appsForOpen() -> [AppEntry] {
+        let apps = cache.snapshot()
+        cache.refresh()
+        return apps
+    }
+
     static func load() -> [AppEntry] {
         let manager = FileManager.default
         let home = manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
