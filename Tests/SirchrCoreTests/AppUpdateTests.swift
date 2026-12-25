@@ -258,6 +258,8 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(AppUpdatePhase.upToDate.statusText, "최신 버전입니다")
         XCTAssertEqual(AppUpdatePhase.checking.statusText, "확인하는 중…")
         XCTAssertEqual(AppUpdatePhase.downloading(percent: 40).statusText, "다운로드하는 중… 40%")
+        XCTAssertEqual(AppUpdatePhase.downloading(percent: nil).statusText, "다운로드하는 중…")
+        XCTAssertEqual(AppUpdatePhase.installing.statusText, "설치하는 중…")
         XCTAssertTrue(AppUpdatePhase.installing.isBusy)
         XCTAssertFalse(AppUpdatePhase.failed("x").isBusy)
         XCTAssertEqual(AppUpdateError.signatureMismatch.koreanMessage.contains("서명"), true)
@@ -441,15 +443,23 @@ private final class FakeFeed: AppUpdateFeed, @unchecked Sendable {
 private final class FakeDownloader: AppUpdateDownloading, @unchecked Sendable {
     var downloadCount = 0
 
+    var error: Error?
+    var progressSteps: [AppUpdateDownloadProgress] = [
+        AppUpdateDownloadProgress(bytesReceived: 3, bytesExpected: 3)
+    ]
+
     func download(
         from url: URL,
         to destination: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
+        onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
     ) async throws {
         downloadCount += 1
-        onProgress(1)
-        try Data("zip".utf8).write(to: destination)
         _ = url
+        if let error { throw error }
+        for step in progressSteps {
+            onProgress(step)
+        }
+        try Data("zip".utf8).write(to: destination)
     }
 }
 

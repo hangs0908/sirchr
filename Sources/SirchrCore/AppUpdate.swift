@@ -132,7 +132,7 @@ public protocol AppUpdateDownloading: Sendable {
     func download(
         from url: URL,
         to destination: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
+        onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
     ) async throws
 }
 
@@ -287,7 +287,8 @@ public struct AppUpdateRunner: Sendable {
 
     public func install(
         _ offer: AppUpdateOffer,
-        onProgress: @escaping @Sendable (Double) -> Void = { _ in }
+        onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void = { _ in },
+        onInstalling: @escaping @Sendable () async -> Void = {}
     ) async throws {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("sirchr-update-\(UUID().uuidString)", isDirectory: true)
@@ -302,6 +303,8 @@ public struct AppUpdateRunner: Sendable {
         } catch {
             throw AppUpdateError.network
         }
+
+        await onInstalling()
 
         let unpacked: URL
         do {
