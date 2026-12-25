@@ -163,9 +163,9 @@ public enum SearchEngine {
             }
         }
         if includeClipboard {
-            let clips = clipboard.filter { record in
+            let clips = ClipboardListOrder.ordered(clipboard.filter { record in
                 record.kind == .text && TextMatch.contains(record.text ?? "", query: trimmed)
-            }.map { SearchHit.clipboard($0) }
+            }).map { SearchHit.clipboard($0) }
             if !clips.isEmpty {
                 sections.append(SearchSection(kind: .clipboard, hits: clips))
             }
@@ -180,7 +180,7 @@ public enum SearchEngine {
         guard includeClipboard, !clipboard.isEmpty else {
             return SearchResult(sections: [], showsImageNote: false)
         }
-        let hits = clipboard.map { SearchHit.clipboard($0) }
+        let hits = ClipboardListOrder.ordered(clipboard).map { SearchHit.clipboard($0) }
         return SearchResult(
             sections: [SearchSection(kind: .clipboard, hits: hits)],
             showsImageNote: false

@@ -17,6 +17,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
     public var sourceApp: String?
     public var copiedAt: Date
     public var pinned: Bool
+    public var pinnedAt: Date?
 
     public init(
         id: UUID,
@@ -29,7 +30,8 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         height: Int?,
         sourceApp: String?,
         copiedAt: Date,
-        pinned: Bool = false
+        pinned: Bool = false,
+        pinnedAt: Date? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -42,6 +44,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         self.sourceApp = sourceApp
         self.copiedAt = copiedAt
         self.pinned = pinned
+        self.pinnedAt = pinned ? (pinnedAt ?? copiedAt) : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -57,6 +60,11 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
         copiedAt = try container.decode(Date.self, forKey: .copiedAt)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        if pinned {
+            pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt) ?? copiedAt
+        } else {
+            pinnedAt = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -72,10 +80,11 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         try container.encodeIfPresent(sourceApp, forKey: .sourceApp)
         try container.encode(copiedAt, forKey: .copiedAt)
         try container.encode(pinned, forKey: .pinned)
+        try container.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, copiedAt, pinned
+        case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, copiedAt, pinned, pinnedAt
     }
 }
 
@@ -201,11 +210,12 @@ public final class ClipboardHistoryStore {
         onChange?()
     }
 
-    public func setPinned(_ pinned: Bool, id: UUID) throws {
+    public func setPinned(_ pinned: Bool, id: UUID, at date: Date = Date()) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         guard records[index].pinned != pinned else { return }
         let previous = records
         records[index].pinned = pinned
+        records[index].pinnedAt = pinned ? Self.storagePrecision(date) : nil
         let trimmed = Self.keepingCapacity(records)
         let kept = Set(trimmed.map(\.id))
         let removed = records.filter { !kept.contains($0.id) }
@@ -326,6 +336,12 @@ public final class ClipboardHistoryStore {
             return
         }
         records = Self.keepingCapacity(snapshot.records)
+    }
+
+    /// JSON history stores dates as milliseconds since 1970.
+    static func storagePrecision(_ date: Date) -> Date {
+        let milliseconds = (date.timeIntervalSince1970 * 1000).rounded(.towardZero)
+        return Date(timeIntervalSince1970: milliseconds / 1000)
     }
 
     /// Unpinned items stay newest-first and are capped at `capacity`.
