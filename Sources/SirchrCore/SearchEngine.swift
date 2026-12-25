@@ -33,7 +33,7 @@ public enum SearchScope: String, Equatable, Codable, CaseIterable {
     case appsAndSettings
 }
 
-public struct AppEntry: Equatable, Hashable, Codable, Identifiable {
+public struct AppEntry: Equatable, Hashable, Codable, Identifiable, Sendable {
     public var name: String
     public var path: String
     public var id: String { path }
