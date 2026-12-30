@@ -144,4 +144,77 @@ final class ClipboardSourceTests: XCTestCase {
             "com.apple.Preview"
         )
     }
+
+    func testRecordedSourceKeepsNameAndBundleIDFromTheSameFrontmostApp() {
+        let own: Set<String> = ["com.sirchr.app"]
+        let safari = ClipboardSourceApp(name: "Safari", bundleID: "com.apple.Safari")
+        let textEdit = ClipboardSourceApp(name: "텍스트 편집기", bundleID: "com.apple.TextEdit")
+
+        XCTAssertEqual(
+            ClipboardSource.recordedSource(frontmost: safari, ownBundleIDs: own, lastForeign: textEdit),
+            safari
+        )
+        XCTAssertEqual(
+            ClipboardSource.recordedSource(frontmost: textEdit, ownBundleIDs: own, lastForeign: safari),
+            textEdit
+        )
+    }
+
+    func testSirchrFrontmostKeepsLastForeignNameAndBundleIDTogether() {
+        let own: Set<String> = ["com.sirchr.app"]
+        let last = ClipboardSourceApp(name: "Finder", bundleID: "com.apple.finder")
+        let sirchr = ClipboardSourceApp(name: "sirchr", bundleID: "com.sirchr.app")
+
+        XCTAssertEqual(
+            ClipboardSource.recordedSource(frontmost: sirchr, ownBundleIDs: own, lastForeign: last),
+            last
+        )
+        XCTAssertEqual(
+            ClipboardSource.updatedLastForeign(frontmost: sirchr, ownBundleIDs: own, previous: last),
+            last
+        )
+        XCTAssertNil(
+            ClipboardSource.recordedSource(frontmost: sirchr, ownBundleIDs: own, lastForeign: nil)
+        )
+    }
+
+    func testFrontmostAppIsReadOnceAndNameMatchesBundleID() {
+        let own: Set<String> = ["com.sirchr.app"]
+        var reads = 0
+        let source = ClipboardSource.recordedSource(
+            readingFrontmost: {
+                reads += 1
+                if reads == 1 {
+                    return ClipboardSourceApp(name: "Safari", bundleID: "com.apple.Safari")
+                }
+                return ClipboardSourceApp(name: "텍스트 편집기", bundleID: "com.apple.TextEdit")
+            },
+            ownBundleIDs: own,
+            lastForeign: ClipboardSourceApp(name: "미리보기", bundleID: "com.apple.Preview")
+        )
+
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(source?.name, "Safari")
+        XCTAssertEqual(source?.bundleID, "com.apple.Safari")
+    }
+
+    func testFrontmostAppIsReadOnceWhenSirchrIsFrontmost() {
+        let own: Set<String> = ["com.sirchr.app"]
+        let last = ClipboardSourceApp(name: "Finder", bundleID: "com.apple.finder")
+        var reads = 0
+        let source = ClipboardSource.recordedSource(
+            readingFrontmost: {
+                reads += 1
+                if reads == 1 {
+                    return ClipboardSourceApp(name: "sirchr", bundleID: "com.sirchr.app")
+                }
+                return ClipboardSourceApp(name: "Safari", bundleID: "com.apple.Safari")
+            },
+            ownBundleIDs: own,
+            lastForeign: last
+        )
+
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(source, last)
+    }
 }

@@ -2,7 +2,42 @@ import AppKit
 import SirchrCore
 import SwiftUI
 
+/// Path and display name only. The icon image is created later on the main actor.
+struct SourceAppLookupResult: Sendable {
+    var path: String?
+    var name: String?
+}
+
+enum SourceAppLookup {
+    static func resolve(bundleID: String) -> SourceAppLookupResult {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return SourceAppLookupResult(path: nil, name: nil)
+        }
+        return SourceAppLookupResult(path: url.path, name: displayName(for: url))
+    }
+
+    private static func displayName(for url: URL) -> String {
+        if let bundle = Bundle(url: url) {
+            if let name = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String, !name.isEmpty {
+                return name
+            }
+            if let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !name.isEmpty {
+                return name
+            }
+            if let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String, !name.isEmpty {
+                return name
+            }
+        }
+        var name = FileManager.default.displayName(atPath: url.path)
+        if name.lowercased().hasSuffix(".app") {
+            name = String(name.dropLast(4))
+        }
+        return name
+    }
+}
+
 /// Resolves clipboard source icons off the main thread and keeps them in memory.
+@MainActor
 final class SourceAppIcons: ObservableObject {
     static let shared = SourceAppIcons()
 
@@ -49,64 +84,30 @@ final class SourceAppIcons: ObservableObject {
         guard let id = ClipboardSource.normalizedBundleID(bundleID) else { return }
         if icons[id] != nil || missing.contains(id) || pending.contains(id) { return }
         pending.insert(id)
-        queue.async { [weak self] in
-            let resolved = Self.resolve(bundleID: id)
+        queue.async {
+            let resolved = SourceAppLookup.resolve(bundleID: id)
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.pending.remove(id)
-                if ClipboardSource.iconAppPath(bundleID: id, resolvedAppPath: resolved.path) != nil,
-                   let image = resolved.image {
-                    image.size = NSSize(width: 20, height: 20)
-                    self.icons[id] = image
-                    if let name = resolved.name, !name.isEmpty {
-                        self.names[id] = name
-                    }
-                } else {
-                    self.missing.insert(id)
-                    if let name = resolved.name, !name.isEmpty {
-                        self.names[id] = name
-                    }
-                }
-                self.revision += 1
+                SourceAppIcons.shared.apply(bundleID: id, resolved: resolved)
             }
         }
     }
 
-    private struct Resolved {
-        var path: String?
-        var name: String?
-        var image: NSImage?
-    }
-
-    private static func resolve(bundleID: String) -> Resolved {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return Resolved(path: nil, name: nil, image: nil)
-        }
-        let path = url.path
-        return Resolved(
-            path: path,
-            name: displayName(for: url),
-            image: NSWorkspace.shared.icon(forFile: path)
-        )
-    }
-
-    private static func displayName(for url: URL) -> String {
-        if let bundle = Bundle(url: url) {
-            if let name = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String, !name.isEmpty {
-                return name
+    private func apply(bundleID id: String, resolved: SourceAppLookupResult) {
+        pending.remove(id)
+        if let path = ClipboardSource.iconAppPath(bundleID: id, resolvedAppPath: resolved.path) {
+            let image = NSWorkspace.shared.icon(forFile: path)
+            image.size = NSSize(width: 20, height: 20)
+            icons[id] = image
+            if let name = resolved.name, !name.isEmpty {
+                names[id] = name
             }
-            if let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !name.isEmpty {
-                return name
-            }
-            if let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String, !name.isEmpty {
-                return name
+        } else {
+            missing.insert(id)
+            if let name = resolved.name, !name.isEmpty {
+                names[id] = name
             }
         }
-        var name = FileManager.default.displayName(atPath: url.path)
-        if name.lowercased().hasSuffix(".app") {
-            name = String(name.dropLast(4))
-        }
-        return name
+        revision += 1
     }
 }
 
