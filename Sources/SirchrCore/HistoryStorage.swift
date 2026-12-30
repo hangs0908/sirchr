@@ -31,7 +31,8 @@ enum HistoryStorage {
         applyPermissions(filePermissions, to: url)
     }
 
-    static func write(_ data: Data, to url: URL) throws {
+    /// Image bytes only. `history.json` is written by `HistoryIndexWriter`.
+    static func writeImage(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .atomic)
         restrictFile(url)
     }

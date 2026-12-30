@@ -162,17 +162,12 @@ public final class ClipboardHistoryStore {
     private let writer: HistoryIndexWriter
 
     public convenience init(directory: URL) throws {
-        try self.init(
-            directory: directory,
-            writeHistory: { data, url in
-                try HistoryStorage.write(data, to: url)
-            }
-        )
+        try self.init(directory: directory, writeHistory: nil)
     }
 
     init(
         directory: URL,
-        writeHistory: @escaping HistoryIndexWriter.Write
+        writeHistory: HistoryIndexWriter.Write?
     ) throws {
         self.directory = directory
         indexURL = directory.appendingPathComponent("history.json")
@@ -243,7 +238,7 @@ public final class ClipboardHistoryStore {
         }
         let filename = HistoryStorage.imageFileName(for: id)
         let url = imagesDirectory.appendingPathComponent(filename)
-        try HistoryStorage.write(image.data, to: url)
+        try HistoryStorage.writeImage(image.data, to: url)
         let record = ClipboardRecord(
             id: id,
             kind: .image,

@@ -27,15 +27,15 @@ struct HistoryIndexWriter: Sendable {
         indexURL: URL,
         imagesDirectory: URL,
         queue: DispatchQueue = DispatchQueue(label: "sirchr.history-write", qos: .utility),
-        write: @escaping Write = { data, url in
-            try HistoryStorage.write(data, to: url)
-        }
+        write: Write? = nil
     ) {
         self.directory = directory
         self.indexURL = indexURL
         self.imagesDirectory = imagesDirectory
         self.queue = queue
-        self.write = write
+        self.write = write ?? { data, url in
+            try writeHistoryIndexFile(data, to: url)
+        }
         self.state = OSAllocatedUnfairLock(initialState: State())
     }
 
@@ -116,6 +116,12 @@ struct HistoryIndexWriter: Sendable {
         }
     }
 
+}
+
+/// Writes `history.json`. Kept file-private so only this file can save the index.
+private func writeHistoryIndexFile(_ data: Data, to url: URL) throws {
+    try data.write(to: url, options: .atomic)
+    HistoryStorage.restrictFile(url)
 }
 
 /// Encodes known records normally and writes unknown records from their original JSON.
