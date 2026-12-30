@@ -30,6 +30,29 @@ decode_base64() {
   fi
 }
 
+# security create-keychain, unlock-keychain, import, and
+# set-key-partition-list read a password from stdin when -p / -P / -k
+# is omitted. They do not treat "-" as stdin, and the help text marks
+# the argv password flags as insecure. Feed the password on stdin and
+# start a new session so a local TTY cannot take over the prompt.
+# The keychain password is a runtime random value, separate from the
+# p12 password, so the repository secret is not reused as the keychain
+# password.
+security_with_password() {
+  local password="$1"
+  shift
+  # Pass the password as an argument to this function only. Do not put it
+  # on the security argv. A trailing newline is required; command
+  # substitution would strip it, so the pipe is built here.
+  printf '%s\n' "$password" | python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+}
+
+security_with_password_twice() {
+  local password="$1"
+  shift
+  printf '%s\n%s\n' "$password" "$password" | python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+}
+
 STATE_FILE="${SIRCHR_RELEASE_SIGNING_STATE:-${TMPDIR:-/tmp}/sirchr-release-signing.state}"
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/sirchr-release-signing.XXXXXX")"
 chmod 700 "$WORKDIR"
@@ -71,17 +94,23 @@ if [[ ! -s "$P12_PATH" ]]; then
   exit 1
 fi
 
-security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+security_with_password_twice "$KEYCHAIN_PASSWORD" \
+  security create-keychain "$KEYCHAIN"
 security set-keychain-settings -lut 21600 "$KEYCHAIN"
-security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+security_with_password "$KEYCHAIN_PASSWORD" \
+  security unlock-keychain "$KEYCHAIN"
 
-if ! security import "$P12_PATH" -k "$KEYCHAIN" -P "$SIRCHR_SIGNING_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security; then
+# -f pkcs12 is required for import to read the p12 password from stdin.
+# Without it, security ignores the pipe and waits on a GUI prompt.
+if ! security_with_password "$SIRCHR_SIGNING_P12_PASSWORD" \
+  security import "$P12_PATH" -k "$KEYCHAIN" -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security; then
   echo "error: failed to import the signing certificate into the temporary keychain." >&2
   exit 1
 fi
 
 # Allow codesign to use the imported key without a UI prompt.
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+security_with_password "$KEYCHAIN_PASSWORD" \
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s "$KEYCHAIN" >/dev/null
 
 # make-app.sh looks up identities on the user search list, so the temp
 # keychain must be on that list. codesign also receives --keychain.
@@ -93,7 +122,8 @@ while IFS= read -r existing; do
   fi
 done < "$ORIGINAL_KEYCHAINS_FILE"
 security list-keychains -d user -s "${KEYCHAIN_ARGS[@]}"
-security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+security_with_password "$KEYCHAIN_PASSWORD" \
+  security unlock-keychain "$KEYCHAIN"
 
 IDENTITY_LISTING="$(security find-identity -p codesigning "$KEYCHAIN")"
 IDENTITY_COUNT="$(printf '%s\n' "$IDENTITY_LISTING" | awk '/^[[:space:]]*[0-9]+\)/ { count++ } END { print count+0 }')"
@@ -131,7 +161,7 @@ fi
 
 # Persist the keychain password only in the 0600 work dir so later steps
 # can unlock the keychain. Do not print it.
-printf '%s' "$KEYCHAIN_PASSWORD" > "$WORKDIR/keychain.pass"
+printf '%s\n' "$KEYCHAIN_PASSWORD" > "$WORKDIR/keychain.pass"
 chmod 600 "$WORKDIR/keychain.pass"
 
 ENV_FILE="$WORKDIR/signing.env"

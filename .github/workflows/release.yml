@@ -8,13 +8,17 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-latest
     env:
       SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT: 'identifier "com.sirchr.app" and certificate leaf = H"504b96fb88dd3fca1449f682b460e1a521642f07"'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test
         run: swift test
       - name: SwiftLint

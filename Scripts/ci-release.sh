@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 
 # Local and CI entry point for the signed release assets:
 # version check → import signing identity → build and sign → verify
-# signature → zip and dmg. Does not create a git tag or GitHub release.
+# signature → zip and dmg → re-check the apps inside those assets.
+# Does not create a git tag or GitHub release.
 # Does not fall back to ad-hoc signing.
 
 cleanup() {
@@ -45,9 +46,12 @@ if [[ -z "${SIRCHR_CODESIGN_IDENTITY:-}" || -z "${SIRCHR_CODESIGN_KEYCHAIN:-}" ]
 fi
 
 # Unlock in case the keychain locked between steps.
+# unlock-keychain reads the password from stdin when -p is omitted, so
+# the runtime keychain password is not placed on argv.
 WORKDIR="${SIRCHR_RELEASE_SIGNING_WORKDIR:-}"
 if [[ -n "$WORKDIR" && -f "$WORKDIR/keychain.pass" ]]; then
-  security unlock-keychain -p "$(cat "$WORKDIR/keychain.pass")" "$SIRCHR_CODESIGN_KEYCHAIN"
+  python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+    security unlock-keychain "$SIRCHR_CODESIGN_KEYCHAIN" < "$WORKDIR/keychain.pass"
 fi
 
 bash Scripts/make-app.sh
@@ -63,6 +67,8 @@ if [[ ! -f "$ZIP" || ! -f "$DMG" ]]; then
   echo "error: expected release assets $ZIP and $DMG" >&2
   exit 1
 fi
+
+bash Scripts/verify-release-assets.sh "$VERSION"
 
 echo "Signed release assets are ready:"
 echo "  $ZIP"

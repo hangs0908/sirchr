@@ -3,11 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Verify a signed release app. The designated requirement must match
-# SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT exactly, and codesign --verify
-# --strict --deep must succeed. Ad-hoc signatures fail this check.
+# SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT after whitespace normalization,
+# and codesign --verify --strict --deep must succeed. Ad-hoc signatures
+# fail this check.
 
 APP="${1:-dist/sirchr.app}"
 EXPECTED="${SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT:-}"
+
+normalize_requirement() {
+  # Trim leading/trailing whitespace and collapse internal runs to one space.
+  printf '%s' "$1" | awk '{$1=$1; print}'
+}
 
 if [[ -z "$EXPECTED" ]]; then
   echo "error: SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT is missing." >&2
@@ -34,12 +40,15 @@ if [[ -z "$ACTUAL" ]]; then
   exit 1
 fi
 
-if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+NORMALIZED_EXPECTED="$(normalize_requirement "$EXPECTED")"
+NORMALIZED_ACTUAL="$(normalize_requirement "$ACTUAL")"
+
+if [[ "$NORMALIZED_ACTUAL" != "$NORMALIZED_EXPECTED" ]]; then
   echo "error: designated requirement mismatch; refusing to release." >&2
-  echo "expected: $EXPECTED" >&2
-  echo "actual:   $ACTUAL" >&2
+  echo "expected: $NORMALIZED_EXPECTED" >&2
+  echo "actual:   $NORMALIZED_ACTUAL" >&2
   exit 1
 fi
 
 echo "Signature verified."
-echo "Designated requirement: $ACTUAL"
+echo "Designated requirement: $NORMALIZED_ACTUAL"
