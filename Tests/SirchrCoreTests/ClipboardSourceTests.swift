@@ -217,4 +217,29 @@ final class ClipboardSourceTests: XCTestCase {
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(source, last)
     }
+
+    func testCopyAfterTextEditThenSafariThenSirchrUsesSafari() {
+        let own: Set<String> = ["com.sirchr.app"]
+        let textEdit = ClipboardSourceApp(name: "텍스트 편집기", bundleID: "com.apple.TextEdit")
+        let safari = ClipboardSourceApp(name: "Safari", bundleID: "com.apple.Safari")
+        let sirchr = ClipboardSourceApp(name: "sirchr", bundleID: "com.sirchr.app")
+
+        var lastForeign: ClipboardSourceApp?
+        for frontmost in [textEdit, safari, sirchr] {
+            lastForeign = ClipboardSource.updatedLastForeign(
+                frontmost: frontmost,
+                ownBundleIDs: own,
+                previous: lastForeign
+            )
+        }
+
+        let source = ClipboardSource.recordedSource(
+            frontmost: sirchr,
+            ownBundleIDs: own,
+            lastForeign: lastForeign
+        )
+        XCTAssertEqual(source?.name, "Safari")
+        XCTAssertEqual(source?.bundleID, "com.apple.Safari")
+        XCTAssertEqual(source, safari)
+    }
 }
