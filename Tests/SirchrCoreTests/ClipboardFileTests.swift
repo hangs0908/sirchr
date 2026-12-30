@@ -129,6 +129,7 @@ final class ClipboardFileTests: XCTestCase {
         XCTAssertEqual(record.text, "메모.txt, 사진.png")
         XCTAssertEqual(ClipboardPresentation.kindLabel(for: record), "파일")
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records, store.records)
         XCTAssertEqual(reloaded.records.first?.kind, .file)
@@ -256,6 +257,7 @@ final class ClipboardFileTests: XCTestCase {
         XCTAssertEqual(recent.hits.map(\.title), ["남는 글"])
 
         _ = try store.addText("새 글", sourceApp: "메모")
+        store.flush()
         let saved = try String(contentsOf: index, encoding: .utf8)
         XCTAssertTrue(saved.contains("bookmark"))
         XCTAssertTrue(saved.contains("나중 종류"))
@@ -273,6 +275,7 @@ final class ClipboardFileTests: XCTestCase {
         try writeMixedUnknownHistory()
         let store = try ClipboardHistoryStore(directory: directory)
         try store.clearUnpinned()
+        store.flush()
 
         let saved = try String(contentsOf: directory.appendingPathComponent("history.json"), encoding: .utf8)
         XCTAssertFalse(saved.contains("미고정 비밀"))
@@ -330,6 +333,7 @@ final class ClipboardFileTests: XCTestCase {
         XCTAssertEqual(store.records.filter(\.kind.isUnknown).count, 2)
 
         _ = try store.addText("상한 넘김", sourceApp: "메모", at: Date(timeIntervalSince1970: 1_700_000_200))
+        store.flush()
         XCTAssertEqual(store.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
@@ -340,6 +344,7 @@ final class ClipboardFileTests: XCTestCase {
         try writeMixedUnknownHistory()
         let store = try ClipboardHistoryStore(directory: directory)
         _ = try store.addText("저장 확인", sourceApp: "메모")
+        store.flush()
         let first = try historyObjects()
         let unknown = first.filter { ($0["kind"] as? String) == "futureThing" }
         XCTAssertEqual(unknown.count, 2)
@@ -480,6 +485,7 @@ final class ClipboardFileTests: XCTestCase {
         )
 
         _ = try store.addText("저장 뒤", sourceApp: "메모")
+        store.flush()
         let saved = try String(contentsOf: index, encoding: .utf8)
         XCTAssertTrue(saved.contains("정상 unknown"))
         XCTAssertTrue(saved.contains("남는 글"))

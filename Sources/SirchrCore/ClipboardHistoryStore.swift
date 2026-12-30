@@ -1,7 +1,7 @@
 import Foundation
 
-public struct ClipboardRecord: Codable, Equatable, Identifiable {
-    public enum Kind: Equatable, Codable {
+public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
+    public enum Kind: Equatable, Codable, Sendable {
         case text
         case image
         case file
@@ -145,6 +145,8 @@ public struct ImagePayload {
 
 public final class ClipboardHistoryStore {
     public static let capacity = 50
+    /// Texts larger than this UTF-8 byte count are not stored. The limit is inclusive.
+    public static let maxTextUTF8Bytes = 1_048_576
 
     public private(set) var records: [ClipboardRecord] = []
     public var onChange: (() -> Void)?
@@ -152,26 +154,48 @@ public final class ClipboardHistoryStore {
     public let directory: URL
     private let indexURL: URL
     private let imagesDirectory: URL
-    private let encoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .millisecondsSince1970
-        return encoder
-    }()
     private let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         return decoder
     }()
+    private let writer: HistoryIndexWriter
 
-    public init(directory: URL) throws {
+    public convenience init(directory: URL) throws {
+        try self.init(
+            directory: directory,
+            writeHistory: { data, url in
+                try HistoryStorage.write(data, to: url)
+            }
+        )
+    }
+
+    init(
+        directory: URL,
+        writeHistory: @escaping HistoryIndexWriter.Write
+    ) throws {
         self.directory = directory
         indexURL = directory.appendingPathComponent("history.json")
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
+        writer = HistoryIndexWriter(
+            directory: directory,
+            indexURL: indexURL,
+            imagesDirectory: imagesDirectory,
+            write: writeHistory
+        )
         try HistoryStorage.prepareDirectory(directory)
         try HistoryStorage.prepareDirectory(imagesDirectory)
         loadFromDisk()
         HistoryStorage.repair(directory: directory, imagesDirectory: imagesDirectory, indexURL: indexURL)
+    }
+
+    deinit {
+        flush()
+    }
+
+    /// Writes any queued `history.json` snapshot and waits until the serial write queue is idle.
+    public func flush() {
+        writer.flush()
     }
 
     public func addText(
@@ -180,6 +204,10 @@ public final class ClipboardHistoryStore {
         at date: Date = Date(),
         id: UUID = UUID()
     ) throws -> ClipboardRecord {
+        let byteCount = text.utf8.count
+        guard byteCount <= Self.maxTextUTF8Bytes else {
+            throw StoreError.textTooLarge
+        }
         if let existing = records.first(where: { $0.kind == .text && $0.text == text }) {
             return try promote(existing, sourceApp: sourceApp, label: nil, at: date)
         }
@@ -189,14 +217,14 @@ public final class ClipboardHistoryStore {
             text: text,
             imageHash: nil,
             imageFile: nil,
-            byteCount: text.utf8.count,
+            byteCount: byteCount,
             width: nil,
             height: nil,
             sourceApp: sourceApp,
             copiedAt: date,
             pinned: false
         )
-        try insert(record)
+        insert(record)
         return record
     }
 
@@ -229,12 +257,7 @@ public final class ClipboardHistoryStore {
             copiedAt: date,
             pinned: false
         )
-        do {
-            try insert(record)
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
+        insert(record)
         return record
     }
 
@@ -265,40 +288,27 @@ public final class ClipboardHistoryStore {
             pinned: false,
             filePaths: cleaned
         )
-        try insert(record)
+        insert(record)
         return record
     }
 
     public func remove(id: UUID) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         let removed = records.remove(at: index)
-        do {
-            try persist()
-        } catch {
-            records.insert(removed, at: index)
-            throw error
-        }
-        deleteImage(removed)
+        persist(removing: [removed])
         onChange?()
     }
 
     public func setPinned(_ pinned: Bool, id: UUID, at date: Date = Date()) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         guard records[index].pinned != pinned else { return }
-        let previous = records
         records[index].pinned = pinned
         records[index].pinnedAt = pinned ? Self.storagePrecision(date) : nil
         let trimmed = Self.keepingCapacity(records)
         let kept = Set(trimmed.map(\.id))
         let removed = records.filter { !kept.contains($0.id) }
         records = trimmed
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
@@ -309,17 +319,10 @@ public final class ClipboardHistoryStore {
 
     /// Removes unpinned records. Pinned records stay, including across relaunch.
     public func clearUnpinned() throws {
-        let previous = records
         let removed = records.filter { !$0.pinned }
         guard !removed.isEmpty else { return }
         records = records.filter(\.pinned)
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
@@ -356,72 +359,29 @@ public final class ClipboardHistoryStore {
         if let label {
             updated.text = label
         }
-        let previous = records
         records.removeAll { $0.id == record.id }
         records.insert(updated, at: 0)
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
+        persist()
         onChange?()
         return updated
     }
 
-    private func insert(_ record: ClipboardRecord) throws {
-        let previous = records
+    private func insert(_ record: ClipboardRecord) {
         var next = records
         next.insert(record, at: 0)
         next = Self.keepingCapacity(next)
         let kept = Set(next.map(\.id))
-        let removed = previous.filter { !kept.contains($0.id) }
+        let removed = records.filter { !kept.contains($0.id) }
         records = next
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
-    private func persist() throws {
-        let data = try encodedHistory()
-        try HistoryStorage.write(data, to: indexURL)
-        HistoryStorage.restrictDirectory(directory)
-        HistoryStorage.restrictDirectory(imagesDirectory)
-    }
-
-    private func encodedHistory() throws -> Data {
-        var items: [Any] = []
-        for record in records {
-            if case .unknown(let original) = record.kind {
-                items.append(try unknownObject(record, original: original))
-            } else {
-                let data = try encoder.encode(record)
-                items.append(try JSONSerialization.jsonObject(with: data))
-            }
-        }
-        let root: [String: Any] = ["records": items]
-        return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
-    }
-
-    /// Keep unknown fields, and write back the common fields the store may have changed.
-    private func unknownObject(_ record: ClipboardRecord, original: Data) throws -> [String: Any] {
-        guard var object = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
-            throw StoreError.unreadableHistory
-        }
-        object["id"] = record.id.uuidString
-        object["copiedAt"] = Self.milliseconds(record.copiedAt)
-        object["pinned"] = record.pinned
-        if record.pinned, let pinnedAt = record.pinnedAt {
-            object["pinnedAt"] = Self.milliseconds(pinnedAt)
-        } else {
-            object.removeValue(forKey: "pinnedAt")
-        }
-        return object
+    private func persist(removing images: [ClipboardRecord] = []) {
+        writer.enqueue(
+            records: records,
+            imageDeletes: images.compactMap(imageURL(for:))
+        )
     }
 
     private func loadFromDisk() {
@@ -515,10 +475,6 @@ public final class ClipboardHistoryStore {
 
     private static let knownKinds: Set<String> = ["text", "image", "file"]
 
-    private static func milliseconds(_ date: Date) -> Int64 {
-        Int64((date.timeIntervalSince1970 * 1000).rounded(.towardZero))
-    }
-
     private static func date(fromJSON value: Any?) -> Date? {
         let milliseconds: Double
         if let number = value as? Double {
@@ -564,15 +520,11 @@ public final class ClipboardHistoryStore {
         HistoryStorage.restrictFile(destination)
     }
 
-    private func deleteImage(_ record: ClipboardRecord) {
-        guard let url = imageURL(for: record) else { return }
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    public enum StoreError: Error {
+    public enum StoreError: Error, Equatable {
         case emptyImage
         case emptyFiles
         case unreadableHistory
+        case textTooLarge
     }
 
     private struct Snapshot: Codable {
