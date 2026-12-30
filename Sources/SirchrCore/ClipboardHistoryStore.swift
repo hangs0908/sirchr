@@ -104,6 +104,8 @@ public struct ImagePayload {
 
 public final class ClipboardHistoryStore {
     public static let capacity = 50
+    /// Texts larger than this UTF-8 byte count are not stored. The limit is inclusive.
+    public static let maxTextUTF8Bytes = 1_048_576
 
     public private(set) var records: [ClipboardRecord] = []
     public var onChange: (() -> Void)?
@@ -122,15 +124,37 @@ public final class ClipboardHistoryStore {
         decoder.dateDecodingStrategy = .millisecondsSince1970
         return decoder
     }()
+    private let writeQueue = DispatchQueue(label: "sirchr.history-write", qos: .utility)
+    private let writeQueueKey = DispatchSpecificKey<UInt8>()
+    private let writeLock = NSLock()
+    private var pendingSnapshot: [ClipboardRecord]?
+    private var pendingImageDeletes: [ClipboardRecord] = []
+    private var writeScheduled = false
 
     public init(directory: URL) throws {
         self.directory = directory
         indexURL = directory.appendingPathComponent("history.json")
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
+        writeQueue.setSpecific(key: writeQueueKey, value: 1)
         try HistoryStorage.prepareDirectory(directory)
         try HistoryStorage.prepareDirectory(imagesDirectory)
         loadFromDisk()
         HistoryStorage.repair(directory: directory, imagesDirectory: imagesDirectory, indexURL: indexURL)
+    }
+
+    deinit {
+        flush()
+    }
+
+    /// Writes any queued `history.json` snapshot and waits until the serial write queue is idle.
+    public func flush() {
+        if DispatchQueue.getSpecific(key: writeQueueKey) != nil {
+            drainWrites()
+            return
+        }
+        writeQueue.sync {
+            drainWrites()
+        }
     }
 
     public func addText(
@@ -139,6 +163,10 @@ public final class ClipboardHistoryStore {
         at date: Date = Date(),
         id: UUID = UUID()
     ) throws -> ClipboardRecord {
+        let byteCount = text.utf8.count
+        guard byteCount <= Self.maxTextUTF8Bytes else {
+            throw StoreError.textTooLarge
+        }
         if let existing = records.first(where: { $0.kind == .text && $0.text == text }) {
             return try promote(existing, sourceApp: sourceApp, label: nil, at: date)
         }
@@ -148,14 +176,14 @@ public final class ClipboardHistoryStore {
             text: text,
             imageHash: nil,
             imageFile: nil,
-            byteCount: text.utf8.count,
+            byteCount: byteCount,
             width: nil,
             height: nil,
             sourceApp: sourceApp,
             copiedAt: date,
             pinned: false
         )
-        try insert(record)
+        insert(record)
         return record
     }
 
@@ -188,45 +216,27 @@ public final class ClipboardHistoryStore {
             copiedAt: date,
             pinned: false
         )
-        do {
-            try insert(record)
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
+        insert(record)
         return record
     }
 
     public func remove(id: UUID) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         let removed = records.remove(at: index)
-        do {
-            try persist()
-        } catch {
-            records.insert(removed, at: index)
-            throw error
-        }
-        deleteImage(removed)
+        persist(removing: [removed])
         onChange?()
     }
 
     public func setPinned(_ pinned: Bool, id: UUID, at date: Date = Date()) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         guard records[index].pinned != pinned else { return }
-        let previous = records
         records[index].pinned = pinned
         records[index].pinnedAt = pinned ? Self.storagePrecision(date) : nil
         let trimmed = Self.keepingCapacity(records)
         let kept = Set(trimmed.map(\.id))
         let removed = records.filter { !kept.contains($0.id) }
         records = trimmed
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
@@ -237,17 +247,10 @@ public final class ClipboardHistoryStore {
 
     /// Removes unpinned records. Pinned records stay, including across relaunch.
     public func clearUnpinned() throws {
-        let previous = records
         let removed = records.filter { !$0.pinned }
         guard !removed.isEmpty else { return }
         records = records.filter(\.pinned)
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
@@ -284,42 +287,82 @@ public final class ClipboardHistoryStore {
         if let label {
             updated.text = label
         }
-        let previous = records
         records.removeAll { $0.id == record.id }
         records.insert(updated, at: 0)
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
+        persist()
         onChange?()
         return updated
     }
 
-    private func insert(_ record: ClipboardRecord) throws {
-        let previous = records
+    private func insert(_ record: ClipboardRecord) {
         var next = records
         next.insert(record, at: 0)
         next = Self.keepingCapacity(next)
         let kept = Set(next.map(\.id))
-        let removed = previous.filter { !kept.contains($0.id) }
+        let removed = records.filter { !kept.contains($0.id) }
         records = next
-        do {
-            try persist()
-        } catch {
-            records = previous
-            throw error
-        }
-        removed.forEach(deleteImage)
+        persist(removing: removed)
         onChange?()
     }
 
-    private func persist() throws {
-        let data = try encoder.encode(Snapshot(records: records))
-        try HistoryStorage.write(data, to: indexURL)
-        HistoryStorage.restrictDirectory(directory)
-        HistoryStorage.restrictDirectory(imagesDirectory)
+    private func persist(removing images: [ClipboardRecord] = []) {
+        writeLock.lock()
+        pendingSnapshot = records
+        pendingImageDeletes.append(contentsOf: images)
+        let shouldSchedule = !writeScheduled
+        if shouldSchedule {
+            writeScheduled = true
+        }
+        writeLock.unlock()
+        guard shouldSchedule else { return }
+        writeQueue.async { [weak self] in
+            self?.drainWrites()
+        }
+    }
+
+    private func drainWrites() {
+        while true {
+            writeLock.lock()
+            guard let snapshot = pendingSnapshot else {
+                writeScheduled = false
+                writeLock.unlock()
+                return
+            }
+            pendingSnapshot = nil
+            let deletes = pendingImageDeletes
+            pendingImageDeletes = []
+            writeLock.unlock()
+
+            var wrote = false
+            if let data = try? encoder.encode(Snapshot(records: snapshot)) {
+                do {
+                    try HistoryStorage.write(data, to: indexURL)
+                    HistoryStorage.restrictDirectory(directory)
+                    HistoryStorage.restrictDirectory(imagesDirectory)
+                    wrote = true
+                } catch {
+                    wrote = false
+                }
+            }
+            if wrote {
+                deletes.forEach(deleteImage)
+            } else {
+                writeLock.lock()
+                let newer = pendingSnapshot != nil
+                pendingImageDeletes.insert(contentsOf: deletes, at: 0)
+                if pendingSnapshot == nil {
+                    pendingSnapshot = snapshot
+                }
+                writeScheduled = newer
+                writeLock.unlock()
+                if newer {
+                    writeQueue.async { [weak self] in
+                        self?.drainWrites()
+                    }
+                }
+                return
+            }
+        }
     }
 
     private func loadFromDisk() {
@@ -372,8 +415,9 @@ public final class ClipboardHistoryStore {
         try? FileManager.default.removeItem(at: url)
     }
 
-    public enum StoreError: Error {
+    public enum StoreError: Error, Equatable {
         case emptyImage
+        case textTooLarge
     }
 
     private struct Snapshot: Codable {

@@ -89,6 +89,7 @@ final class ClipboardHistoryTests: XCTestCase {
         )
         XCTAssertEqual(files.count, 2)
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records, store.records)
         let url = try XCTUnwrap(reloaded.imageURL(for: reloaded.records[1]))
@@ -110,6 +111,7 @@ final class ClipboardHistoryTests: XCTestCase {
         }
         XCTAssertEqual(store.records.count, 50)
         XCTAssertFalse(store.records.contains { $0.id == image.id })
+        store.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: imageURL.path))
     }
 
@@ -126,6 +128,7 @@ final class ClipboardHistoryTests: XCTestCase {
         try store.remove(id: image.id)
 
         XCTAssertEqual(store.records.map(\.text), ["남길 글"])
+        store.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.map(\.text), ["남길 글"])
@@ -151,12 +154,14 @@ final class ClipboardHistoryTests: XCTestCase {
     func testUnreadableHistoryIsPreservedAndLaterSavesDoNotOverwriteIt() throws {
         let store = try ClipboardHistoryStore(directory: directory)
         _ = try store.addText("이전 기록", sourceApp: "메모")
+        store.flush()
         let index = directory.appendingPathComponent("history.json")
         try Data("not json".utf8).write(to: index)
 
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertTrue(reloaded.records.isEmpty)
         _ = try reloaded.addText("새 기록", sourceApp: "메모")
+        reloaded.flush()
 
         XCTAssertEqual(reloaded.records.map(\.text), ["새 기록"])
         XCTAssertEqual(
@@ -196,6 +201,7 @@ final class ClipboardHistoryTests: XCTestCase {
             sourceApp: "미리보기",
             at: date.addingTimeInterval(3)
         )
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.map(\.kind), [.image, .text])
         XCTAssertEqual(reloaded.records.map(\.text), ["그림", "먼저"])
@@ -273,6 +279,7 @@ final class ClipboardHistoryTests: XCTestCase {
             ["베타", "알파"]
         )
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.first { $0.id == second.id }?.pinnedAt, base.addingTimeInterval(30))
         XCTAssertNil(reloaded.records.first { $0.id == first.id }?.pinnedAt)
@@ -286,6 +293,7 @@ final class ClipboardHistoryTests: XCTestCase {
         let before = store.records
         XCTAssertNotNil(before.first?.pinnedAt)
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records, before)
     }
@@ -330,6 +338,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertFalse(store.records.contains { $0.text == "item-0" })
         XCTAssertTrue(store.records.contains { $0.text == "item-1" })
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertTrue(reloaded.records.contains { $0.id == pinned.id && $0.pinned })
         XCTAssertEqual(reloaded.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
@@ -349,6 +358,7 @@ final class ClipboardHistoryTests: XCTestCase {
             _ = try store.addText("item-\(index)", sourceApp: nil, at: base.addingTimeInterval(TimeInterval(index + 1)))
         }
         XCTAssertTrue(store.records.contains { $0.id == image.id && $0.pinned })
+        store.flush()
         XCTAssertTrue(FileManager.default.fileExists(atPath: imageURL.path))
     }
 
@@ -358,6 +368,7 @@ final class ClipboardHistoryTests: XCTestCase {
         try store.setPinned(true, id: record.id)
         try store.remove(id: record.id)
         XCTAssertTrue(store.records.isEmpty)
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertTrue(reloaded.records.isEmpty)
     }
@@ -386,9 +397,10 @@ final class ClipboardHistoryTests: XCTestCase {
 
         XCTAssertEqual(Set(store.records.map(\.id)), [pinnedText.id, pinnedImage.id])
         XCTAssertTrue(store.records.allSatisfy(\.pinned))
+        XCTAssertFalse(store.hasUnpinnedRecords)
+        store.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: doomedURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: keptURL.path))
-        XCTAssertFalse(store.hasUnpinnedRecords)
 
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(Set(reloaded.records.map(\.id)), [pinnedText.id, pinnedImage.id])
@@ -408,6 +420,7 @@ final class ClipboardHistoryTests: XCTestCase {
 
         try store.togglePin(id: first.id)
         XCTAssertEqual(store.records.first?.pinned, false)
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.first?.pinned, false)
     }
@@ -418,6 +431,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(try posixMode(directory.appendingPathComponent("images")), 0o700)
 
         _ = try store.addText("권한 글", sourceApp: "메모")
+        store.flush()
         XCTAssertEqual(try posixMode(directory.appendingPathComponent("history.json")), 0o600)
 
         let image = try store.addImage(
@@ -439,6 +453,7 @@ final class ClipboardHistoryTests: XCTestCase {
             at: base.addingTimeInterval(1)
         )
         try store.setPinned(true, id: image.id)
+        store.flush()
         let imageURL = try XCTUnwrap(store.imageURL(for: image))
         let before = store.records
 
@@ -491,12 +506,14 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "images")
         XCTAssertEqual(try Data(contentsOf: url), bytes)
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         let loaded = try XCTUnwrap(reloaded.records.first)
         let loadedURL = try XCTUnwrap(reloaded.imageURL(for: loaded))
         XCTAssertEqual(try Data(contentsOf: loadedURL), bytes)
 
         try reloaded.remove(id: loaded.id)
+        reloaded.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: loadedURL.path))
         XCTAssertTrue(reloaded.records.isEmpty)
     }
@@ -607,6 +624,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: validURL), validBytes)
 
         try store.remove(id: validID)
+        store.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: validURL.path))
     }
 
