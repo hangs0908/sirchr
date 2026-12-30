@@ -412,6 +412,86 @@ final class ClipboardFileTests: XCTestCase {
         return try XCTUnwrap(root["records"] as? [[String: Any]])
     }
 
+    func testUnknownMissingOrMistypedCommonFieldsAreDroppedAndNotRewritten() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "records" : [
+            {
+              "copiedAt" : 1700000006000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE21",
+              "kind" : "text",
+              "text" : "남는 글"
+            },
+            {
+              "copiedAt" : 1700000005000,
+              "kind" : "futureThing",
+              "text" : "아이디 없음"
+            },
+            {
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE22",
+              "kind" : "futureThing",
+              "text" : "시각 없음"
+            },
+            {
+              "copiedAt" : 1700000004000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE23",
+              "kind" : "futureThing",
+              "pinned" : "yes",
+              "text" : "고정 타입 오류"
+            },
+            {
+              "copiedAt" : 1700000003000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE24",
+              "kind" : "futureThing",
+              "pinned" : true,
+              "pinnedAt" : "soon",
+              "text" : "고정시각 타입 오류"
+            },
+            {
+              "copiedAt" : "yesterday",
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE25",
+              "kind" : "futureThing",
+              "text" : "시각 타입 오류"
+            },
+            {
+              "copiedAt" : 1700000002000,
+              "id" : 12,
+              "kind" : "futureThing",
+              "text" : "아이디 타입 오류"
+            },
+            {
+              "copiedAt" : 1700000001000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE26",
+              "kind" : "futureThing",
+              "text" : "정상 unknown"
+            }
+          ]
+        }
+        """
+        let index = directory.appendingPathComponent("history.json")
+        try Data(json.utf8).write(to: index)
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.filter { !$0.kind.isUnknown }.map(\.text), ["남는 글"])
+        XCTAssertEqual(store.records.filter(\.kind.isUnknown).map(\.text), ["정상 unknown"])
+        XCTAssertEqual(store.records.filter(\.kind.isUnknown).first?.pinned, false)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("history.json.unreadable").path)
+        )
+
+        _ = try store.addText("저장 뒤", sourceApp: "메모")
+        let saved = try String(contentsOf: index, encoding: .utf8)
+        XCTAssertTrue(saved.contains("정상 unknown"))
+        XCTAssertTrue(saved.contains("남는 글"))
+        for dropped in ["아이디 없음", "시각 없음", "고정 타입 오류", "고정시각 타입 오류", "시각 타입 오류", "아이디 타입 오류"] {
+            XCTAssertFalse(saved.contains(dropped), dropped)
+        }
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.filter(\.kind.isUnknown).map(\.text), ["정상 unknown"])
+        XCTAssertFalse(reloaded.records.contains { $0.text == "아이디 없음" })
+    }
+
     func testSameFileListIsDedupedAndPromoted() throws {
         let store = try ClipboardHistoryStore(directory: directory)
         let first = filesDirectory.appendingPathComponent("a.txt")

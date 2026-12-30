@@ -469,11 +469,15 @@ public final class ClipboardHistoryStore {
         guard
             let idText = object["id"] as? String,
             let id = UUID(uuidString: idText),
+            Self.isJSONNumber(object["copiedAt"]),
             let copiedAt = Self.date(fromJSON: object["copiedAt"]),
+            let pinned = Self.optionalBool(object["pinned"]),
+            let pinnedAtValue = Self.optionalDate(object["pinnedAt"]),
             let original = try? JSONSerialization.data(withJSONObject: object)
         else { return nil }
-        let pinned = object["pinned"] as? Bool ?? false
-        let pinnedAt = pinned ? (Self.date(fromJSON: object["pinnedAt"]) ?? copiedAt) : nil
+        // Missing pin fields mean unpinned. A present field with the wrong type drops the record.
+        let isPinned = pinned ?? false
+        let pinnedAt = isPinned ? (pinnedAtValue ?? copiedAt) : nil
         return ClipboardRecord(
             id: id,
             kind: .unknown(original),
@@ -485,9 +489,28 @@ public final class ClipboardHistoryStore {
             height: nil,
             sourceApp: object["sourceApp"] as? String,
             copiedAt: copiedAt,
-            pinned: pinned,
+            pinned: isPinned,
             pinnedAt: pinnedAt
         )
+    }
+
+    /// `nil` means the key is absent. A present value of the wrong type fails the whole record.
+    private static func optionalBool(_ value: Any?) -> Bool?? {
+        guard let value else { return .some(nil) }
+        if let flag = value as? Bool { return .some(flag) }
+        return nil
+    }
+
+    private static func optionalDate(_ value: Any?) -> Date?? {
+        guard let value else { return .some(nil) }
+        guard isJSONNumber(value), let date = date(fromJSON: value) else { return nil }
+        return .some(date)
+    }
+
+    private static func isJSONNumber(_ value: Any?) -> Bool {
+        guard let value else { return false }
+        if value is Bool { return false }
+        return value is NSNumber || value is Double || value is Int || value is Int64
     }
 
     private static let knownKinds: Set<String> = ["text", "image", "file"]
