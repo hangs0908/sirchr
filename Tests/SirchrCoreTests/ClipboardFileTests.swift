@@ -240,11 +240,20 @@ final class ClipboardFileTests: XCTestCase {
         let index = directory.appendingPathComponent("history.json")
         try Data(json.utf8).write(to: index)
         let store = try ClipboardHistoryStore(directory: directory)
-        XCTAssertEqual(store.records.map(\.text), ["남는 글"])
+        XCTAssertEqual(store.records.filter { !$0.kind.isUnknown }.map(\.text), ["남는 글"])
+        XCTAssertEqual(store.records.filter(\.kind.isUnknown).count, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: index.path))
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: directory.appendingPathComponent("history.json.unreadable").path)
         )
+        let recent = SearchEngine.search(
+            query: "",
+            scope: .clipboard,
+            clipboard: store.records,
+            apps: [],
+            settings: []
+        )
+        XCTAssertEqual(recent.hits.map(\.title), ["남는 글"])
 
         _ = try store.addText("새 글", sourceApp: "메모")
         let saved = try String(contentsOf: index, encoding: .utf8)
@@ -255,8 +264,152 @@ final class ClipboardFileTests: XCTestCase {
         )
 
         let reloaded = try ClipboardHistoryStore(directory: directory)
-        XCTAssertEqual(reloaded.records.map(\.text), ["새 글", "남는 글"])
+        XCTAssertEqual(reloaded.records.filter { !$0.kind.isUnknown }.map(\.text), ["새 글", "남는 글"])
+        XCTAssertEqual(reloaded.records.filter(\.kind.isUnknown).count, 1)
         XCTAssertTrue(try String(contentsOf: index, encoding: .utf8).contains("bookmark"))
+    }
+
+    func testClearUnpinnedRemovesUnpinnedUnknownAndKeepsPinnedUnknown() throws {
+        try writeMixedUnknownHistory()
+        let store = try ClipboardHistoryStore(directory: directory)
+        try store.clearUnpinned()
+
+        let saved = try String(contentsOf: directory.appendingPathComponent("history.json"), encoding: .utf8)
+        XCTAssertFalse(saved.contains("미고정 비밀"))
+        XCTAssertTrue(saved.contains("고정 비밀"))
+        XCTAssertEqual(store.records.filter(\.kind.isUnknown).map(\.pinned), [true])
+        XCTAssertTrue(store.records.allSatisfy(\.pinned))
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        let disk = try String(contentsOf: directory.appendingPathComponent("history.json"), encoding: .utf8)
+        XCTAssertFalse(disk.contains("미고정 비밀"))
+        XCTAssertTrue(disk.contains("고정 비밀"))
+        XCTAssertEqual(reloaded.records.filter(\.kind.isUnknown).count, 1)
+        XCTAssertEqual(reloaded.records.filter(\.kind.isUnknown).first?.pinned, true)
+    }
+
+    func testUnknownRecordsCountTowardTheUnpinnedCapacity() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var items: [String] = [
+            """
+            {
+              "copiedAt" : 1700000100000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE01",
+              "kind" : "futureThing",
+              "text" : "새 unknown"
+            }
+            """,
+            """
+            {
+              "copiedAt" : 1700000090000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE02",
+              "kind" : "futureThing",
+              "text" : "다음 unknown"
+            }
+            """
+        ]
+        for index in (0..<49).reversed() {
+            items.append(
+                """
+                {
+                  "copiedAt" : \(1_700_000_000_000 + index),
+                  "id" : "AAAAAAAA-BBBB-CCCC-DDDD-\(String(format: "%012d", index))",
+                  "kind" : "text",
+                  "text" : "글-\(index)"
+                }
+                """
+            )
+        }
+        let json = "{ \"records\" : [\(items.joined(separator: ","))] }"
+        try Data(json.utf8).write(to: directory.appendingPathComponent("history.json"))
+
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
+        XCTAssertEqual(store.records.count, ClipboardHistoryStore.capacity)
+        XCTAssertFalse(store.records.contains { $0.text == "글-0" })
+        XCTAssertEqual(store.records.filter(\.kind.isUnknown).count, 2)
+
+        _ = try store.addText("상한 넘김", sourceApp: "메모", at: Date(timeIntervalSince1970: 1_700_000_200))
+        XCTAssertEqual(store.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.filter { !$0.pinned }.count, ClipboardHistoryStore.capacity)
+        XCTAssertLessThanOrEqual(reloaded.records.count, ClipboardHistoryStore.capacity)
+    }
+
+    func testUnknownOriginalFieldsSurviveReloadWithoutDuplicates() throws {
+        try writeMixedUnknownHistory()
+        let store = try ClipboardHistoryStore(directory: directory)
+        _ = try store.addText("저장 확인", sourceApp: "메모")
+        let first = try historyObjects()
+        let unknown = first.filter { ($0["kind"] as? String) == "futureThing" }
+        XCTAssertEqual(unknown.count, 2)
+        XCTAssertEqual(Set(unknown.compactMap { $0["id"] as? String }).count, 2)
+        XCTAssertTrue(unknown.contains { ($0["extra"] as? String) == "원본필드" && ($0["text"] as? String) == "미고정 비밀" })
+        XCTAssertTrue(unknown.contains { ($0["extra"] as? String) == "고정필드" && ($0["text"] as? String) == "고정 비밀" })
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        _ = reloaded
+        let second = try historyObjects()
+        let again = second.filter { ($0["kind"] as? String) == "futureThing" }
+        XCTAssertEqual(again.count, 2)
+        XCTAssertEqual(Set(again.compactMap { $0["id"] as? String }).count, 2)
+        XCTAssertTrue(again.contains { ($0["extra"] as? String) == "원본필드" })
+        XCTAssertTrue(again.contains { ($0["extra"] as? String) == "고정필드" })
+    }
+
+    private func writeMixedUnknownHistory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "records" : [
+            {
+              "copiedAt" : 1700000005000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE11",
+              "kind" : "futureThing",
+              "pinned" : false,
+              "extra" : "원본필드",
+              "text" : "미고정 비밀"
+            },
+            {
+              "copiedAt" : 1700000004000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE12",
+              "kind" : "futureThing",
+              "pinned" : true,
+              "pinnedAt" : 1700000004000,
+              "extra" : "고정필드",
+              "text" : "고정 비밀"
+            },
+            {
+              "copiedAt" : 1700000003000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE13",
+              "kind" : "text",
+              "text" : "보통 글"
+            },
+            {
+              "copiedAt" : 1700000002000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE14",
+              "imageFile" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE14.bin",
+              "imageHash" : "img",
+              "kind" : "image",
+              "text" : "그림"
+            },
+            {
+              "copiedAt" : 1700000001000,
+              "filePaths" : ["/tmp/mixed.txt"],
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEE15",
+              "kind" : "file",
+              "text" : "mixed.txt"
+            }
+          ]
+        }
+        """
+        try Data(json.utf8).write(to: directory.appendingPathComponent("history.json"))
+    }
+
+    private func historyObjects() throws -> [[String: Any]] {
+        let data = try Data(contentsOf: directory.appendingPathComponent("history.json"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try XCTUnwrap(root["records"] as? [[String: Any]])
     }
 
     func testSameFileListIsDedupedAndPromoted() throws {

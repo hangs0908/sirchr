@@ -149,6 +149,8 @@ enum PasteService {
             guard writeImage(record, history: history, pasteboard: pasteboard) else { return false }
         case .file:
             guard writeFiles(record, pasteboard: pasteboard) else { return false }
+        case .unknown:
+            return false
         }
         monitor.ignoreChangeCount = pasteboard.changeCount
         try? history.touch(record.id)

@@ -1,10 +1,44 @@
 import Foundation
 
 public struct ClipboardRecord: Codable, Equatable, Identifiable {
-    public enum Kind: String, Codable {
+    public enum Kind: Equatable, Codable {
         case text
         case image
         case file
+        /// A kind this version does not understand. The payload is the original JSON object.
+        case unknown(Data)
+
+        public var isUnknown: Bool {
+            if case .unknown = self { return true }
+            return false
+        }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            switch raw {
+            case "text": self = .text
+            case "image": self = .image
+            case "file": self = .file
+            default:
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "unknown kind \(raw)")
+                )
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text: try container.encode("text")
+            case .image: try container.encode("image")
+            case .file: try container.encode("file")
+            case .unknown:
+                throw EncodingError.invalidValue(
+                    self,
+                    .init(codingPath: encoder.codingPath, debugDescription: "unknown records keep their original JSON")
+                )
+            }
+        }
     }
 
     public var id: UUID
@@ -118,8 +152,6 @@ public final class ClipboardHistoryStore {
     public let directory: URL
     private let indexURL: URL
     private let imagesDirectory: URL
-    /// Unknown `kind` values from a newer app. Kept on disk so a later save does not drop them.
-    private var skippedUnknownRecords: [Any] = []
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -363,21 +395,36 @@ public final class ClipboardHistoryStore {
     }
 
     private func encodedHistory() throws -> Data {
-        let encoded = try encoder.encode(Snapshot(records: records))
-        guard !skippedUnknownRecords.isEmpty else { return encoded }
-        guard
-            var root = try JSONSerialization.jsonObject(with: encoded) as? [String: Any],
-            var items = root["records"] as? [Any]
-        else {
-            return encoded
+        var items: [Any] = []
+        for record in records {
+            if case .unknown(let original) = record.kind {
+                items.append(try unknownObject(record, original: original))
+            } else {
+                let data = try encoder.encode(record)
+                items.append(try JSONSerialization.jsonObject(with: data))
+            }
         }
-        items.append(contentsOf: skippedUnknownRecords)
-        root["records"] = items
+        let root: [String: Any] = ["records": items]
         return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
     }
 
+    /// Keep unknown fields, and write back the common fields the store may have changed.
+    private func unknownObject(_ record: ClipboardRecord, original: Data) throws -> [String: Any] {
+        guard var object = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
+            throw StoreError.unreadableHistory
+        }
+        object["id"] = record.id.uuidString
+        object["copiedAt"] = Self.milliseconds(record.copiedAt)
+        object["pinned"] = record.pinned
+        if record.pinned, let pinnedAt = record.pinnedAt {
+            object["pinnedAt"] = Self.milliseconds(pinnedAt)
+        } else {
+            object.removeValue(forKey: "pinnedAt")
+        }
+        return object
+    }
+
     private func loadFromDisk() {
-        skippedUnknownRecords = []
         guard FileManager.default.fileExists(atPath: indexURL.path) else {
             records = []
             return
@@ -390,22 +437,23 @@ public final class ClipboardHistoryStore {
             preserveUnreadableIndex()
             return
         }
-        records = Self.keepingCapacity(loaded.records)
-        skippedUnknownRecords = loaded.skipped
+        records = Self.keepingCapacity(loaded)
     }
 
-    /// Unknown kinds are skipped. Any other decode failure still makes the file unreadable.
-    private func decodeHistory(_ data: Data) -> (records: [ClipboardRecord], skipped: [Any])? {
+    /// Unknown kinds become records in the same array. Missing common fields are dropped.
+    /// Any other decode failure still makes the file unreadable.
+    private func decodeHistory(_ data: Data) -> [ClipboardRecord]? {
         guard
             let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let rawRecords = root["records"] as? [Any]
         else { return nil }
         var loaded: [ClipboardRecord] = []
-        var skipped: [Any] = []
         for raw in rawRecords {
             guard let object = raw as? [String: Any] else { return nil }
-            if let kind = object["kind"] as? String, ClipboardRecord.Kind(rawValue: kind) == nil {
-                skipped.append(object)
+            if let kind = object["kind"] as? String, !Self.knownKinds.contains(kind) {
+                if let record = unknownRecord(from: object) {
+                    loaded.append(record)
+                }
                 continue
             }
             guard
@@ -414,7 +462,54 @@ public final class ClipboardHistoryStore {
             else { return nil }
             loaded.append(record)
         }
-        return (loaded, skipped)
+        return loaded
+    }
+
+    private func unknownRecord(from object: [String: Any]) -> ClipboardRecord? {
+        guard
+            let idText = object["id"] as? String,
+            let id = UUID(uuidString: idText),
+            let copiedAt = Self.date(fromJSON: object["copiedAt"]),
+            let original = try? JSONSerialization.data(withJSONObject: object)
+        else { return nil }
+        let pinned = object["pinned"] as? Bool ?? false
+        let pinnedAt = pinned ? (Self.date(fromJSON: object["pinnedAt"]) ?? copiedAt) : nil
+        return ClipboardRecord(
+            id: id,
+            kind: .unknown(original),
+            text: object["text"] as? String,
+            imageHash: nil,
+            imageFile: nil,
+            byteCount: nil,
+            width: nil,
+            height: nil,
+            sourceApp: object["sourceApp"] as? String,
+            copiedAt: copiedAt,
+            pinned: pinned,
+            pinnedAt: pinnedAt
+        )
+    }
+
+    private static let knownKinds: Set<String> = ["text", "image", "file"]
+
+    private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded(.towardZero))
+    }
+
+    private static func date(fromJSON value: Any?) -> Date? {
+        let milliseconds: Double
+        if let number = value as? Double {
+            milliseconds = number
+        } else if let number = value as? Int {
+            milliseconds = Double(number)
+        } else if let number = value as? Int64 {
+            milliseconds = Double(number)
+        } else if let number = value as? NSNumber {
+            milliseconds = number.doubleValue
+        } else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: milliseconds / 1000)
     }
 
     /// JSON history stores dates as milliseconds since 1970.
@@ -454,6 +549,7 @@ public final class ClipboardHistoryStore {
     public enum StoreError: Error {
         case emptyImage
         case emptyFiles
+        case unreadableHistory
     }
 
     private struct Snapshot: Codable {

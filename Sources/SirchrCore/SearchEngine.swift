@@ -96,6 +96,7 @@ public enum SearchHit: Equatable, Identifiable {
                 if let text = record.text, !text.isEmpty { return text }
                 return FileClipboard.displayTitle(for: record.filePaths ?? [])
             }
+            if record.kind.isUnknown { return "" }
             return (record.text ?? "").replacingOccurrences(of: "\n", with: " ")
         }
     }
@@ -179,7 +180,7 @@ public enum SearchEngine {
                 switch record.kind {
                 case .text, .file:
                     return TextMatch.contains(record.text ?? "", query: trimmed)
-                case .image:
+                case .image, .unknown:
                     return false
                 }
             }).map { SearchHit.clipboard($0) }
@@ -194,10 +195,11 @@ public enum SearchEngine {
         includeClipboard: Bool,
         clipboard: [ClipboardRecord]
     ) -> SearchResult {
-        guard includeClipboard, !clipboard.isEmpty else {
+        let visible = clipboard.filter { !$0.kind.isUnknown }
+        guard includeClipboard, !visible.isEmpty else {
             return SearchResult(sections: [], showsImageNote: false)
         }
-        let hits = ClipboardListOrder.ordered(clipboard).map { SearchHit.clipboard($0) }
+        let hits = ClipboardListOrder.ordered(visible).map { SearchHit.clipboard($0) }
         return SearchResult(
             sections: [SearchSection(kind: .clipboard, hits: hits)],
             showsImageNote: false

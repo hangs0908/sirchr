@@ -266,6 +266,7 @@ struct SearchRootView: View {
         case .image: return "photo"
         case .file: return "doc"
         case .text: return ClipboardPresentation.isLink(record.text ?? "") ? "link" : "text.alignleft"
+        case .unknown: return "doc"
         }
     }
 
