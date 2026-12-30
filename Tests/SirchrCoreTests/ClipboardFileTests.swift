@@ -122,10 +122,17 @@ final class ClipboardFileTests: XCTestCase {
         try Data("hello".utf8).write(to: note)
         try XCTUnwrap(Data(base64Encoded: Self.onePixelPNG)).write(to: png)
         let date = Date(timeIntervalSince1970: 1_700_000_400)
-        let record = try store.addFiles([note.path, png.path], sourceApp: "Finder", at: date)
+        let record = try store.addFiles(
+            [note.path, png.path],
+            sourceApp: "Finder",
+            at: date,
+            sourceBundleID: "com.apple.finder"
+        )
 
         XCTAssertEqual(record.kind, .file)
         XCTAssertEqual(record.filePaths, [note.standardizedFileURL.path, png.standardizedFileURL.path])
+        XCTAssertEqual(record.sourceApp, "Finder")
+        XCTAssertEqual(record.sourceBundleID, "com.apple.finder")
         XCTAssertEqual(record.text, "메모.txt, 사진.png")
         XCTAssertEqual(ClipboardPresentation.kindLabel(for: record), "파일")
 

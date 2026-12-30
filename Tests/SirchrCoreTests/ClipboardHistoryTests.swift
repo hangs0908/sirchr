@@ -631,11 +631,14 @@ final class ClipboardHistoryTests: XCTestCase {
     func testWriteImageRejectsUnsafeIdentifiersAndCannotTargetHistoryJSON() throws {
         let store = try ClipboardHistoryStore(directory: directory)
         _ = store
-        let images = directory.appendingPathComponent("images", isDirectory: true)
+        let images = HistoryStorage.imagesDirectory(in: directory)
         let id = UUID()
-        try HistoryStorage.writeImage(Data([1, 2, 3]), id: id.uuidString, in: images)
+        try HistoryStorage.writeImage(Data([1, 2, 3]), id: id.uuidString, baseDirectory: directory)
         let written = images.appendingPathComponent("\(id.uuidString).bin")
         XCTAssertEqual(try Data(contentsOf: written), Data([1, 2, 3]))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(id.uuidString).bin").path)
+        )
 
         let history = directory.appendingPathComponent("history.json")
         let before = FileManager.default.fileExists(atPath: history.path)
@@ -643,7 +646,7 @@ final class ClipboardHistoryTests: XCTestCase {
             : nil
         for bad in ["../history", "..", "nested/id", "/tmp/history.json", "history.json", "\(id.uuidString)/../history.json"] {
             XCTAssertThrowsError(
-                try HistoryStorage.writeImage(Data("nope".utf8), id: bad, in: images)
+                try HistoryStorage.writeImage(Data("nope".utf8), id: bad, baseDirectory: directory)
             ) { error in
                 XCTAssertEqual(error as? HistoryStorage.WriteError, .invalidImageIdentifier)
             }

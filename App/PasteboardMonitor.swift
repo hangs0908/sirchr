@@ -9,6 +9,7 @@ final class PasteboardMonitor {
     private let history: ClipboardHistoryStore
     private var timer: Timer?
     private var lastChangeCount: Int
+    private var lastForeign: ClipboardSourceApp?
     private let labelFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ko_KR")
@@ -34,6 +35,12 @@ final class PasteboardMonitor {
     }
 
     func ingestIfNeeded() {
+        let frontmost = Self.readFrontmostApp()
+        lastForeign = ClipboardSource.updatedLastForeign(
+            frontmost: frontmost,
+            ownBundleIDs: Self.ownBundleIDs,
+            previous: lastForeign
+        )
         let pasteboard = NSPasteboard.general
         let count = pasteboard.changeCount
         if count == ignoreChangeCount || count == lastChangeCount {
@@ -51,13 +58,18 @@ final class PasteboardMonitor {
             return
         }
         guard let captured = capture(pasteboard) else { return }
+        let source = ClipboardSource.recordedSource(
+            frontmost: frontmost,
+            ownBundleIDs: Self.ownBundleIDs,
+            lastForeign: lastForeign
+        )
         switch captured {
         case .text(let text):
-            try? history.addText(text, sourceApp: sourceApp())
+            try? history.addText(text, sourceApp: source?.name, sourceBundleID: source?.bundleID)
         case .image(let payload):
-            try? history.addImage(payload, sourceApp: sourceApp())
+            try? history.addImage(payload, sourceApp: source?.name, sourceBundleID: source?.bundleID)
         case .files(let paths):
-            _ = try? history.addFiles(paths, sourceApp: sourceApp())
+            _ = try? history.addFiles(paths, sourceApp: source?.name, sourceBundleID: source?.bundleID)
         }
     }
 
@@ -108,11 +120,18 @@ final class PasteboardMonitor {
         return rep.representation(using: .png, properties: [:])
     }
 
-    private func sourceApp() -> String? {
+    /// The only place the monitor reads the frontmost app. Name and bundle id come from that one object.
+    private static func readFrontmostApp() -> ClipboardSourceApp? {
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        if app.bundleIdentifier == Bundle.main.bundleIdentifier { return nil }
-        if app.bundleIdentifier == "com.sirchr.app" { return nil }
-        return app.localizedName
+        return ClipboardSourceApp(name: app.localizedName, bundleID: app.bundleIdentifier)
+    }
+
+    private static var ownBundleIDs: Set<String> {
+        var ids: Set<String> = ["com.sirchr.app"]
+        if let own = Bundle.main.bundleIdentifier {
+            ids.insert(own)
+        }
+        return ids
     }
 
     static func looksLikeImageName(_ text: String?) -> Bool {

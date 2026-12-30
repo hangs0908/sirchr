@@ -50,6 +50,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
     public var width: Int?
     public var height: Int?
     public var sourceApp: String?
+    public var sourceBundleID: String?
     public var copiedAt: Date
     public var pinned: Bool
     public var pinnedAt: Date?
@@ -68,7 +69,8 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
         copiedAt: Date,
         pinned: Bool = false,
         pinnedAt: Date? = nil,
-        filePaths: [String]? = nil
+        filePaths: [String]? = nil,
+        sourceBundleID: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -79,6 +81,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
         self.width = width
         self.height = height
         self.sourceApp = sourceApp
+        self.sourceBundleID = ClipboardSource.normalizedBundleID(sourceBundleID)
         self.copiedAt = copiedAt
         self.pinned = pinned
         self.pinnedAt = pinned ? (pinnedAt ?? copiedAt) : nil
@@ -96,6 +99,9 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
         width = try container.decodeIfPresent(Int.self, forKey: .width)
         height = try container.decodeIfPresent(Int.self, forKey: .height)
         sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
+        sourceBundleID = ClipboardSource.normalizedBundleID(
+            try container.decodeIfPresent(String.self, forKey: .sourceBundleID)
+        )
         copiedAt = try container.decode(Date.self, forKey: .copiedAt)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         if pinned {
@@ -117,6 +123,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
         try container.encodeIfPresent(width, forKey: .width)
         try container.encodeIfPresent(height, forKey: .height)
         try container.encodeIfPresent(sourceApp, forKey: .sourceApp)
+        try container.encodeIfPresent(sourceBundleID, forKey: .sourceBundleID)
         try container.encode(copiedAt, forKey: .copiedAt)
         try container.encode(pinned, forKey: .pinned)
         try container.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
@@ -124,7 +131,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, copiedAt, pinned, pinnedAt
+        case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, sourceBundleID, copiedAt, pinned, pinnedAt
         case filePaths
     }
 }
@@ -197,14 +204,15 @@ public final class ClipboardHistoryStore {
         _ text: String,
         sourceApp: String?,
         at date: Date = Date(),
-        id: UUID = UUID()
+        id: UUID = UUID(),
+        sourceBundleID: String? = nil
     ) throws -> ClipboardRecord {
         let byteCount = text.utf8.count
         guard byteCount <= Self.maxTextUTF8Bytes else {
             throw StoreError.textTooLarge
         }
         if let existing = records.first(where: { $0.kind == .text && $0.text == text }) {
-            return try promote(existing, sourceApp: sourceApp, label: nil, at: date)
+            return try promote(existing, sourceApp: sourceApp, sourceBundleID: sourceBundleID, label: nil, at: date)
         }
         let record = ClipboardRecord(
             id: id,
@@ -217,7 +225,8 @@ public final class ClipboardHistoryStore {
             height: nil,
             sourceApp: sourceApp,
             copiedAt: date,
-            pinned: false
+            pinned: false,
+            sourceBundleID: sourceBundleID
         )
         insert(record)
         return record
@@ -227,17 +236,18 @@ public final class ClipboardHistoryStore {
         _ image: ImagePayload,
         sourceApp: String?,
         at date: Date = Date(),
-        id: UUID = UUID()
+        id: UUID = UUID(),
+        sourceBundleID: String? = nil
     ) throws -> ClipboardRecord {
         guard !image.data.isEmpty else {
             throw StoreError.emptyImage
         }
         let hash = Fingerprint.of(image.data)
         if let existing = records.first(where: { $0.kind == .image && $0.imageHash == hash }) {
-            return try promote(existing, sourceApp: sourceApp, label: image.label, at: date)
+            return try promote(existing, sourceApp: sourceApp, sourceBundleID: sourceBundleID, label: image.label, at: date)
         }
         let filename = HistoryStorage.imageFileName(for: id)
-        try HistoryStorage.writeImage(image.data, id: id.uuidString, in: imagesDirectory)
+        try HistoryStorage.writeImage(image.data, id: id.uuidString, baseDirectory: directory)
         let record = ClipboardRecord(
             id: id,
             kind: .image,
@@ -249,7 +259,8 @@ public final class ClipboardHistoryStore {
             height: image.height,
             sourceApp: sourceApp,
             copiedAt: date,
-            pinned: false
+            pinned: false,
+            sourceBundleID: sourceBundleID
         )
         insert(record)
         return record
@@ -259,14 +270,15 @@ public final class ClipboardHistoryStore {
         _ paths: [String],
         sourceApp: String?,
         at date: Date = Date(),
-        id: UUID = UUID()
+        id: UUID = UUID(),
+        sourceBundleID: String? = nil
     ) throws -> ClipboardRecord {
         let cleaned = FileClipboard.normalizedPaths(paths)
         guard !cleaned.isEmpty else {
             throw StoreError.emptyFiles
         }
         if let existing = records.first(where: { $0.kind == .file && $0.filePaths == cleaned }) {
-            return try promote(existing, sourceApp: sourceApp, label: nil, at: date)
+            return try promote(existing, sourceApp: sourceApp, sourceBundleID: sourceBundleID, label: nil, at: date)
         }
         let record = ClipboardRecord(
             id: id,
@@ -280,7 +292,8 @@ public final class ClipboardHistoryStore {
             sourceApp: sourceApp,
             copiedAt: date,
             pinned: false,
-            filePaths: cleaned
+            filePaths: cleaned,
+            sourceBundleID: sourceBundleID
         )
         insert(record)
         return record
@@ -326,7 +339,13 @@ public final class ClipboardHistoryStore {
 
     public func touch(_ id: UUID, at date: Date = Date()) throws {
         guard let existing = records.first(where: { $0.id == id }) else { return }
-        _ = try promote(existing, sourceApp: existing.sourceApp, label: nil, at: date)
+        _ = try promote(
+            existing,
+            sourceApp: existing.sourceApp,
+            sourceBundleID: existing.sourceBundleID,
+            label: nil,
+            at: date
+        )
     }
 
     public func imageURL(for record: ClipboardRecord) -> URL? {
@@ -342,6 +361,7 @@ public final class ClipboardHistoryStore {
     private func promote(
         _ record: ClipboardRecord,
         sourceApp: String?,
+        sourceBundleID: String?,
         label: String?,
         at date: Date
     ) throws -> ClipboardRecord {
@@ -349,6 +369,9 @@ public final class ClipboardHistoryStore {
         updated.copiedAt = date
         if let sourceApp {
             updated.sourceApp = sourceApp
+        }
+        if let sourceBundleID = ClipboardSource.normalizedBundleID(sourceBundleID) {
+            updated.sourceBundleID = sourceBundleID
         }
         if let label {
             updated.text = label

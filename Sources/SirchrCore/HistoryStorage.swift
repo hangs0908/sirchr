@@ -35,11 +35,16 @@ enum HistoryStorage {
         case invalidImageIdentifier
     }
 
-    /// Writes only `images/<uuid>.bin`. Path separators and `..` are rejected.
-    static func writeImage(_ data: Data, id: String, in imagesDirectory: URL) throws {
+    static func imagesDirectory(in baseDirectory: URL) -> URL {
+        baseDirectory.appendingPathComponent("images", isDirectory: true)
+    }
+
+    /// Writes only `<base>/images/<uuid>.bin`. The caller cannot choose another folder.
+    static func writeImage(_ data: Data, id: String, baseDirectory: URL) throws {
         guard isSafeImageIdentifier(id) else {
             throw WriteError.invalidImageIdentifier
         }
+        let imagesDirectory = imagesDirectory(in: baseDirectory)
         let name = imageFileName(for: try imageID(id))
         guard isStoredImageFileName(name) else {
             throw WriteError.invalidImageIdentifier
@@ -51,6 +56,7 @@ enum HistoryStorage {
         guard filePath.hasPrefix(prefix) else {
             throw WriteError.invalidImageIdentifier
         }
+        try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         restrictFile(url)
     }
