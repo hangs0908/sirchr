@@ -80,12 +80,14 @@ final class AppModel: ObservableObject {
         let saved = ShortcutDefaults.decode(UserDefaults.standard.data(forKey: Self.shortcutDefaultsKey))
         shortcutDraft = .loaded(saved: saved)
         records = store.records
+        SourceAppIcons.shared.prefetch(store.records.map(\.sourceBundleID))
         currentVersionText = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "알 수 없음"
         store.onChange = { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.records = self.history.records
+                SourceAppIcons.shared.prefetch(self.records.map(\.sourceBundleID))
                 let count = self.result.hits.count
                 if self.selection >= count {
                     self.selection = max(0, count - 1)
