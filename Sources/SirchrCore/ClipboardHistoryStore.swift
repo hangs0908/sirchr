@@ -118,6 +118,8 @@ public final class ClipboardHistoryStore {
     public let directory: URL
     private let indexURL: URL
     private let imagesDirectory: URL
+    /// Unknown `kind` values from a newer app. Kept on disk so a later save does not drop them.
+    private var skippedUnknownRecords: [Any] = []
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -354,26 +356,65 @@ public final class ClipboardHistoryStore {
     }
 
     private func persist() throws {
-        let data = try encoder.encode(Snapshot(records: records))
+        let data = try encodedHistory()
         try HistoryStorage.write(data, to: indexURL)
         HistoryStorage.restrictDirectory(directory)
         HistoryStorage.restrictDirectory(imagesDirectory)
     }
 
+    private func encodedHistory() throws -> Data {
+        let encoded = try encoder.encode(Snapshot(records: records))
+        guard !skippedUnknownRecords.isEmpty else { return encoded }
+        guard
+            var root = try JSONSerialization.jsonObject(with: encoded) as? [String: Any],
+            var items = root["records"] as? [Any]
+        else {
+            return encoded
+        }
+        items.append(contentsOf: skippedUnknownRecords)
+        root["records"] = items
+        return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+    }
+
     private func loadFromDisk() {
+        skippedUnknownRecords = []
         guard FileManager.default.fileExists(atPath: indexURL.path) else {
             records = []
             return
         }
         guard
             let data = try? Data(contentsOf: indexURL),
-            let snapshot = try? decoder.decode(Snapshot.self, from: data)
+            let loaded = decodeHistory(data)
         else {
             records = []
             preserveUnreadableIndex()
             return
         }
-        records = Self.keepingCapacity(snapshot.records)
+        records = Self.keepingCapacity(loaded.records)
+        skippedUnknownRecords = loaded.skipped
+    }
+
+    /// Unknown kinds are skipped. Any other decode failure still makes the file unreadable.
+    private func decodeHistory(_ data: Data) -> (records: [ClipboardRecord], skipped: [Any])? {
+        guard
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let rawRecords = root["records"] as? [Any]
+        else { return nil }
+        var loaded: [ClipboardRecord] = []
+        var skipped: [Any] = []
+        for raw in rawRecords {
+            guard let object = raw as? [String: Any] else { return nil }
+            if let kind = object["kind"] as? String, ClipboardRecord.Kind(rawValue: kind) == nil {
+                skipped.append(object)
+                continue
+            }
+            guard
+                let item = try? JSONSerialization.data(withJSONObject: object),
+                let record = try? decoder.decode(ClipboardRecord.self, from: item)
+            else { return nil }
+            loaded.append(record)
+        }
+        return (loaded, skipped)
     }
 
     /// JSON history stores dates as milliseconds since 1970.

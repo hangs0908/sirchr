@@ -78,6 +78,41 @@ final class ClipboardFileTests: XCTestCase {
         XCTAssertTrue(FileClipboard.paths(from: pasteboard).isEmpty)
         XCTAssertFalse(FileClipboard.prefersFiles(filePaths: FileClipboard.paths(from: pasteboard)))
     }
+
+    func testPasteboardFilenamesOnlyWithoutFileURLBecomesFilePaths() throws {
+        let file = filesDirectory.appendingPathComponent("only-names.txt")
+        try Data("names".utf8).write(to: file)
+        let filenamesType = NSPasteboard.PasteboardType(FileClipboard.filenamesPasteboardType)
+        let fileURLType = NSPasteboard.PasteboardType(FileClipboard.fileURLPasteboardType)
+
+        // NSPasteboard.setPropertyList(NSFilenamesPboardType) synthesizes public.file-url.
+        // Write only the legacy filenames flavor so the fallback is the sole source of paths.
+        let scratch = NSPasteboard(name: NSPasteboard.Name("sirchr-filenames-scratch-\(UUID().uuidString)"))
+        scratch.clearContents()
+        XCTAssertTrue(scratch.setPropertyList([file.path], forType: filenamesType))
+        let namesData = try XCTUnwrap(scratch.data(forType: filenamesType))
+        let dynType = try XCTUnwrap(
+            (scratch.types ?? []).first { type in
+                type.rawValue.hasPrefix("dyn.") && scratch.data(forType: type) == namesData
+            }
+        )
+
+        let item = NSPasteboardItem()
+        XCTAssertTrue(item.setData(namesData, forType: dynType))
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("sirchr-filenames-only-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([item]))
+        XCTAssertNil(pasteboard.string(forType: fileURLType))
+        XCTAssertNil(pasteboard.data(forType: fileURLType))
+        XCTAssertFalse((pasteboard.types ?? []).contains(fileURLType))
+        XCTAssertTrue((pasteboard.types ?? []).contains(filenamesType))
+        XCTAssertEqual(pasteboard.propertyList(forType: filenamesType) as? [String], [file.path])
+        XCTAssertTrue((pasteboard.pasteboardItems ?? []).allSatisfy { $0.string(forType: fileURLType) == nil })
+
+        let paths = FileClipboard.paths(from: pasteboard)
+        XCTAssertEqual(paths, [file.standardizedFileURL.path])
+        XCTAssertTrue(FileClipboard.prefersFiles(filePaths: paths))
+    }
     #endif
 
     func testSavingFileRecordsReloadsPathsAndTitle() throws {
@@ -178,6 +213,50 @@ final class ClipboardFileTests: XCTestCase {
         XCTAssertEqual(FileClipboard.existingPaths([kept.path, gone]), [kept.standardizedFileURL.path])
         XCTAssertEqual(FileClipboard.missingCount([kept.path, gone]), 1)
         XCTAssertEqual(FileClipboard.existingPaths([gone]), [])
+    }
+
+    func testUnknownKindIsSkippedAndHistoryStaysReadable() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "records" : [
+            {
+              "byteCount" : 4,
+              "copiedAt" : 1700000002000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE1",
+              "kind" : "text",
+              "sourceApp" : "메모",
+              "text" : "남는 글"
+            },
+            {
+              "copiedAt" : 1700000001000,
+              "id" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE9",
+              "kind" : "bookmark",
+              "text" : "나중 종류"
+            }
+          ]
+        }
+        """
+        let index = directory.appendingPathComponent("history.json")
+        try Data(json.utf8).write(to: index)
+        let store = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(store.records.map(\.text), ["남는 글"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: index.path))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("history.json.unreadable").path)
+        )
+
+        _ = try store.addText("새 글", sourceApp: "메모")
+        let saved = try String(contentsOf: index, encoding: .utf8)
+        XCTAssertTrue(saved.contains("bookmark"))
+        XCTAssertTrue(saved.contains("나중 종류"))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("history.json.unreadable").path)
+        )
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.map(\.text), ["새 글", "남는 글"])
+        XCTAssertTrue(try String(contentsOf: index, encoding: .utf8).contains("bookmark"))
     }
 
     func testSameFileListIsDedupedAndPromoted() throws {

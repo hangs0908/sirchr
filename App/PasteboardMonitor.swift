@@ -57,7 +57,7 @@ final class PasteboardMonitor {
         case .image(let payload):
             try? history.addImage(payload, sourceApp: sourceApp())
         case .files(let paths):
-            try? history.addFiles(paths, sourceApp: sourceApp())
+            _ = try? history.addFiles(paths, sourceApp: sourceApp())
         }
     }
 
