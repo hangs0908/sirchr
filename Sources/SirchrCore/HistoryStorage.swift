@@ -31,10 +31,41 @@ enum HistoryStorage {
         applyPermissions(filePermissions, to: url)
     }
 
-    /// Image bytes only. `history.json` is written by `HistoryIndexWriter`.
-    static func writeImage(_ data: Data, to url: URL) throws {
+    enum WriteError: Error, Equatable {
+        case invalidImageIdentifier
+    }
+
+    /// Writes only `images/<uuid>.bin`. Path separators and `..` are rejected.
+    static func writeImage(_ data: Data, id: String, in imagesDirectory: URL) throws {
+        guard isSafeImageIdentifier(id) else {
+            throw WriteError.invalidImageIdentifier
+        }
+        let name = imageFileName(for: try imageID(id))
+        guard isStoredImageFileName(name) else {
+            throw WriteError.invalidImageIdentifier
+        }
+        let url = imagesDirectory.appendingPathComponent(name)
+        let imagesPath = imagesDirectory.standardizedFileURL.path
+        let filePath = url.standardizedFileURL.path
+        let prefix = imagesPath.hasSuffix("/") ? imagesPath : imagesPath + "/"
+        guard filePath.hasPrefix(prefix) else {
+            throw WriteError.invalidImageIdentifier
+        }
         try data.write(to: url, options: .atomic)
         restrictFile(url)
+    }
+
+    static func isSafeImageIdentifier(_ id: String) -> Bool {
+        guard !id.isEmpty else { return false }
+        guard !id.contains("/"), !id.contains("\\"), !id.contains(":"), !id.contains("..") else { return false }
+        return UUID(uuidString: id) != nil
+    }
+
+    private static func imageID(_ id: String) throws -> UUID {
+        guard let uuid = UUID(uuidString: id) else {
+            throw WriteError.invalidImageIdentifier
+        }
+        return uuid
     }
 
     static func repair(directory: URL, imagesDirectory: URL, indexURL: URL) {

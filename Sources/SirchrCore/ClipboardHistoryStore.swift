@@ -237,8 +237,7 @@ public final class ClipboardHistoryStore {
             return try promote(existing, sourceApp: sourceApp, label: image.label, at: date)
         }
         let filename = HistoryStorage.imageFileName(for: id)
-        let url = imagesDirectory.appendingPathComponent(filename)
-        try HistoryStorage.writeImage(image.data, to: url)
+        try HistoryStorage.writeImage(image.data, id: id.uuidString, in: imagesDirectory)
         let record = ClipboardRecord(
             id: id,
             kind: .image,
