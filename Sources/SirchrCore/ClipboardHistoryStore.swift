@@ -4,6 +4,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
     public enum Kind: String, Codable {
         case text
         case image
+        case file
     }
 
     public var id: UUID
@@ -18,6 +19,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
     public var copiedAt: Date
     public var pinned: Bool
     public var pinnedAt: Date?
+    public var filePaths: [String]?
 
     public init(
         id: UUID,
@@ -31,7 +33,8 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         sourceApp: String?,
         copiedAt: Date,
         pinned: Bool = false,
-        pinnedAt: Date? = nil
+        pinnedAt: Date? = nil,
+        filePaths: [String]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -45,6 +48,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         self.copiedAt = copiedAt
         self.pinned = pinned
         self.pinnedAt = pinned ? (pinnedAt ?? copiedAt) : nil
+        self.filePaths = filePaths
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +69,7 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         } else {
             pinnedAt = nil
         }
+        filePaths = try container.decodeIfPresent([String].self, forKey: .filePaths)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -81,10 +86,12 @@ public struct ClipboardRecord: Codable, Equatable, Identifiable {
         try container.encode(copiedAt, forKey: .copiedAt)
         try container.encode(pinned, forKey: .pinned)
         try container.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
+        try container.encodeIfPresent(filePaths, forKey: .filePaths)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, text, imageHash, imageFile, byteCount, width, height, sourceApp, copiedAt, pinned, pinnedAt
+        case filePaths
     }
 }
 
@@ -194,6 +201,37 @@ public final class ClipboardHistoryStore {
             try? FileManager.default.removeItem(at: url)
             throw error
         }
+        return record
+    }
+
+    public func addFiles(
+        _ paths: [String],
+        sourceApp: String?,
+        at date: Date = Date(),
+        id: UUID = UUID()
+    ) throws -> ClipboardRecord {
+        let cleaned = FileClipboard.normalizedPaths(paths)
+        guard !cleaned.isEmpty else {
+            throw StoreError.emptyFiles
+        }
+        if let existing = records.first(where: { $0.kind == .file && $0.filePaths == cleaned }) {
+            return try promote(existing, sourceApp: sourceApp, label: nil, at: date)
+        }
+        let record = ClipboardRecord(
+            id: id,
+            kind: .file,
+            text: FileClipboard.displayTitle(for: cleaned),
+            imageHash: nil,
+            imageFile: nil,
+            byteCount: cleaned.count,
+            width: nil,
+            height: nil,
+            sourceApp: sourceApp,
+            copiedAt: date,
+            pinned: false,
+            filePaths: cleaned
+        )
+        try insert(record)
         return record
     }
 
@@ -374,6 +412,7 @@ public final class ClipboardHistoryStore {
 
     public enum StoreError: Error {
         case emptyImage
+        case emptyFiles
     }
 
     private struct Snapshot: Codable {

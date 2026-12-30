@@ -176,7 +176,7 @@ struct SearchRootView: View {
 
     private func sectionCount(_ section: SearchSection) -> String {
         if section.kind == .clipboard && model.trimmedQuery.isEmpty {
-            return "\(section.hits.count)개 · 글과 이미지"
+            return "\(section.hits.count)개 · 글·이미지·파일"
         }
         return "\(section.hits.count)"
     }
@@ -213,6 +213,15 @@ struct SearchRootView: View {
                                 .stroke(palette.separator, lineWidth: 0.5)
                         )
                 }
+                if case .clipboard(let record) = hit, let thumb = fileThumbnailURL(record) {
+                    DiskImage(url: thumb, label: "파일 썸네일")
+                        .frame(width: 28, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3)
+                                .stroke(palette.separator, lineWidth: 0.5)
+                        )
+                }
             }
             .padding(.horizontal, 8)
             .frame(height: 36)
@@ -241,18 +250,30 @@ struct SearchRootView: View {
         case .settings:
             gearTile(size: 24, corner: 6)
         case .clipboard(let record):
-            Image(systemName: iconName(record))
-                .font(.system(size: 13))
-                .foregroundStyle(selected ? palette.onSelection : palette.secondary)
-                .frame(width: 20, height: 20)
+            if record.kind == .file, let path = record.filePaths?.first {
+                FileIcon(path: path, size: 20)
+            } else {
+                Image(systemName: iconName(record))
+                    .font(.system(size: 13))
+                    .foregroundStyle(selected ? palette.onSelection : palette.secondary)
+                    .frame(width: 20, height: 20)
+            }
         }
     }
 
     private func iconName(_ record: ClipboardRecord) -> String {
         switch record.kind {
         case .image: return "photo"
+        case .file: return "doc"
         case .text: return ClipboardPresentation.isLink(record.text ?? "") ? "link" : "text.alignleft"
         }
+    }
+
+    private func fileThumbnailURL(_ record: ClipboardRecord) -> URL? {
+        guard record.kind == .file, let paths = record.filePaths, paths.count == 1 else { return nil }
+        let path = paths[0]
+        guard FileClipboard.isImageFile(path), FileManager.default.fileExists(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
     }
 
     private func rowBackground(selected: Bool, hovered: Bool) -> Color {
@@ -314,6 +335,8 @@ struct SearchRootView: View {
         if record.kind == .image {
             DiskImage(url: model.history.imageURL(for: record), label: "이미지 미리보기")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if record.kind == .file {
+            filePreview(record)
         } else {
             ScrollView {
                 Text(previewAttributed(record.text ?? ""))
@@ -321,6 +344,36 @@ struct SearchRootView: View {
                     .foregroundStyle(palette.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func filePreview(_ record: ClipboardRecord) -> some View {
+        let paths = record.filePaths ?? []
+        let missing = FileClipboard.missingCount(paths)
+        return VStack(alignment: .leading, spacing: 10) {
+            if let thumb = fileThumbnailURL(record) {
+                DiskImage(url: thumb, label: "파일 미리보기")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let path = paths.first {
+                FileIcon(path: path, size: 72)
+                    .frame(maxWidth: .infinity)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(paths, id: \.self) { path in
+                        Text(path)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(palette.text)
+                            .textSelection(.enabled)
+                    }
+                    if missing > 0 {
+                        Text(missing == paths.count ? "원본 파일을 찾을 수 없어요" : "없는 파일 \(missing)개는 붙여넣지 않아요")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -342,6 +395,13 @@ struct SearchRootView: View {
                     }
                     if let bytes = record.byteCount {
                         metaText("PNG · \(ByteCountFormat.fileSize(bytes))")
+                    }
+                } else if record.kind == .file {
+                    let count = record.filePaths?.count ?? record.byteCount ?? 0
+                    metaText("\(count)개")
+                    let missing = FileClipboard.missingCount(record.filePaths ?? [])
+                    if missing > 0 {
+                        metaText(missing == count ? "원본 없음" : "일부 없음")
                     }
                 } else if let text = record.text {
                     metaText("\(text.count)자")
@@ -488,7 +548,7 @@ struct SearchRootView: View {
         if model.copyFailedVisible {
             noticeCard(
                 title: "복사하지 못했어요",
-                detail: "이미지 데이터를 읽을 수 없어서 클립보드에 넣지 못했어요."
+                detail: "클립보드에 넣지 못했어요. 이미지 데이터나 원본 파일을 확인해 주세요."
             ) {
                 Button("확인") { model.onDismissCopyFailed() }
                     .buttonStyle(SirchrPlainButton(primary: true, palette: palette))

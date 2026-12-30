@@ -92,6 +92,10 @@ public enum SearchHit: Equatable, Identifiable {
                 if let text = record.text, !text.isEmpty { return text }
                 return "이미지"
             }
+            if record.kind == .file {
+                if let text = record.text, !text.isEmpty { return text }
+                return FileClipboard.displayTitle(for: record.filePaths ?? [])
+            }
             return (record.text ?? "").replacingOccurrences(of: "\n", with: " ")
         }
     }
@@ -172,7 +176,12 @@ public enum SearchEngine {
         if includeClipboard {
             // Clipboard text stays substring-only so a short choseong or typo does not flood history.
             let clips = ClipboardListOrder.ordered(clipboard.filter { record in
-                record.kind == .text && TextMatch.contains(record.text ?? "", query: trimmed)
+                switch record.kind {
+                case .text, .file:
+                    return TextMatch.contains(record.text ?? "", query: trimmed)
+                case .image:
+                    return false
+                }
             }).map { SearchHit.clipboard($0) }
             if !clips.isEmpty {
                 sections.append(SearchSection(kind: .clipboard, hits: clips))
