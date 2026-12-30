@@ -9,6 +9,8 @@ final class PasteboardMonitor {
     private let history: ClipboardHistoryStore
     private var timer: Timer?
     private var lastChangeCount: Int
+    private var lastForeignBundleID: String?
+    private var lastForeignName: String?
     private let labelFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ko_KR")
@@ -22,6 +24,7 @@ final class PasteboardMonitor {
     }
 
     func start() {
+        rememberFrontmostIfForeign()
         ingestIfNeeded()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.ingestIfNeeded()
@@ -34,6 +37,7 @@ final class PasteboardMonitor {
     }
 
     func ingestIfNeeded() {
+        rememberFrontmostIfForeign()
         let pasteboard = NSPasteboard.general
         let count = pasteboard.changeCount
         if count == ignoreChangeCount || count == lastChangeCount {
@@ -51,11 +55,12 @@ final class PasteboardMonitor {
             return
         }
         guard let captured = capture(pasteboard) else { return }
+        let source = currentSource()
         switch captured {
         case .text(let text):
-            try? history.addText(text, sourceApp: sourceApp())
+            try? history.addText(text, sourceApp: source.name, sourceBundleID: source.bundleID)
         case .image(let payload):
-            try? history.addImage(payload, sourceApp: sourceApp())
+            try? history.addImage(payload, sourceApp: source.name, sourceBundleID: source.bundleID)
         }
     }
 
@@ -102,11 +107,36 @@ final class PasteboardMonitor {
         return rep.representation(using: .png, properties: [:])
     }
 
-    private func sourceApp() -> String? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        if app.bundleIdentifier == Bundle.main.bundleIdentifier { return nil }
-        if app.bundleIdentifier == "com.sirchr.app" { return nil }
-        return app.localizedName
+    private func currentSource() -> (name: String?, bundleID: String?) {
+        let bundleID = ClipboardSource.recordedBundleID(
+            frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            ownBundleIDs: Self.ownBundleIDs,
+            lastForeignBundleID: lastForeignBundleID
+        )
+        if let bundleID, bundleID == lastForeignBundleID {
+            return (lastForeignName, bundleID)
+        }
+        if let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID {
+            return (app.localizedName, bundleID)
+        }
+        return (lastForeignName, bundleID)
+    }
+
+    private func rememberFrontmostIfForeign() {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let bundleID = ClipboardSource.normalizedBundleID(app.bundleIdentifier),
+              !Self.ownBundleIDs.contains(bundleID)
+        else { return }
+        lastForeignBundleID = bundleID
+        lastForeignName = app.localizedName
+    }
+
+    private static var ownBundleIDs: Set<String> {
+        var ids: Set<String> = ["com.sirchr.app"]
+        if let own = Bundle.main.bundleIdentifier {
+            ids.insert(own)
+        }
+        return ids
     }
 
     static func looksLikeImageName(_ text: String?) -> Bool {

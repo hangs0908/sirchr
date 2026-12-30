@@ -5,6 +5,7 @@ import SwiftUI
 struct SearchRootView: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: AppModel
+    @ObservedObject private var sourceIcons = SourceAppIcons.shared
     @FocusState private var queryFocused: Bool
     @State private var hoveredID: String?
 
@@ -241,17 +242,12 @@ struct SearchRootView: View {
         case .settings:
             gearTile(size: 24, corner: 6)
         case .clipboard(let record):
-            Image(systemName: iconName(record))
-                .font(.system(size: 13))
-                .foregroundStyle(selected ? palette.onSelection : palette.secondary)
-                .frame(width: 20, height: 20)
-        }
-    }
-
-    private func iconName(_ record: ClipboardRecord) -> String {
-        switch record.kind {
-        case .image: return "photo"
-        case .text: return ClipboardPresentation.isLink(record.text ?? "") ? "link" : "text.alignleft"
+            ClipboardSourceIcon(
+                bundleID: record.sourceBundleID,
+                selected: selected,
+                onSelection: palette.onSelection,
+                secondary: palette.secondary
+            )
         }
     }
 
@@ -346,7 +342,9 @@ struct SearchRootView: View {
                 } else if let text = record.text {
                     metaText("\(text.count)자")
                 }
-                if let source = ClipboardPresentation.sourceLine(record.sourceApp) {
+                if let source = ClipboardPresentation.sourceLine(
+                    sourceIcons.displayName(bundleID: record.sourceBundleID, fallback: record.sourceApp)
+                ) {
                     metaText(source)
                 }
                 metaText(RelativeTime.korean(from: record.copiedAt, now: Date()))
