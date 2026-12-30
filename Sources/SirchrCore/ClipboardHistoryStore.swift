@@ -1,7 +1,7 @@
 import Foundation
 
-public struct ClipboardRecord: Codable, Equatable, Identifiable {
-    public enum Kind: String, Codable {
+public struct ClipboardRecord: Codable, Equatable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case text
         case image
     }
@@ -113,29 +113,35 @@ public final class ClipboardHistoryStore {
     public let directory: URL
     private let indexURL: URL
     private let imagesDirectory: URL
-    private let encoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .millisecondsSince1970
-        return encoder
-    }()
     private let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         return decoder
     }()
-    private let writeQueue = DispatchQueue(label: "sirchr.history-write", qos: .utility)
-    private let writeQueueKey = DispatchSpecificKey<UInt8>()
-    private let writeLock = NSLock()
-    private var pendingSnapshot: [ClipboardRecord]?
-    private var pendingImageDeletes: [ClipboardRecord] = []
-    private var writeScheduled = false
+    private let writer: HistoryIndexWriter
 
-    public init(directory: URL) throws {
+    public convenience init(directory: URL) throws {
+        try self.init(
+            directory: directory,
+            writeHistory: { data, url in
+                try HistoryStorage.write(data, to: url)
+            }
+        )
+    }
+
+    init(
+        directory: URL,
+        writeHistory: @escaping HistoryIndexWriter.Write
+    ) throws {
         self.directory = directory
         indexURL = directory.appendingPathComponent("history.json")
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
-        writeQueue.setSpecific(key: writeQueueKey, value: 1)
+        writer = HistoryIndexWriter(
+            directory: directory,
+            indexURL: indexURL,
+            imagesDirectory: imagesDirectory,
+            write: writeHistory
+        )
         try HistoryStorage.prepareDirectory(directory)
         try HistoryStorage.prepareDirectory(imagesDirectory)
         loadFromDisk()
@@ -148,13 +154,7 @@ public final class ClipboardHistoryStore {
 
     /// Writes any queued `history.json` snapshot and waits until the serial write queue is idle.
     public func flush() {
-        if DispatchQueue.getSpecific(key: writeQueueKey) != nil {
-            drainWrites()
-            return
-        }
-        writeQueue.sync {
-            drainWrites()
-        }
+        writer.flush()
     }
 
     public func addText(
@@ -306,63 +306,10 @@ public final class ClipboardHistoryStore {
     }
 
     private func persist(removing images: [ClipboardRecord] = []) {
-        writeLock.lock()
-        pendingSnapshot = records
-        pendingImageDeletes.append(contentsOf: images)
-        let shouldSchedule = !writeScheduled
-        if shouldSchedule {
-            writeScheduled = true
-        }
-        writeLock.unlock()
-        guard shouldSchedule else { return }
-        writeQueue.async { [weak self] in
-            self?.drainWrites()
-        }
-    }
-
-    private func drainWrites() {
-        while true {
-            writeLock.lock()
-            guard let snapshot = pendingSnapshot else {
-                writeScheduled = false
-                writeLock.unlock()
-                return
-            }
-            pendingSnapshot = nil
-            let deletes = pendingImageDeletes
-            pendingImageDeletes = []
-            writeLock.unlock()
-
-            var wrote = false
-            if let data = try? encoder.encode(Snapshot(records: snapshot)) {
-                do {
-                    try HistoryStorage.write(data, to: indexURL)
-                    HistoryStorage.restrictDirectory(directory)
-                    HistoryStorage.restrictDirectory(imagesDirectory)
-                    wrote = true
-                } catch {
-                    wrote = false
-                }
-            }
-            if wrote {
-                deletes.forEach(deleteImage)
-            } else {
-                writeLock.lock()
-                let newer = pendingSnapshot != nil
-                pendingImageDeletes.insert(contentsOf: deletes, at: 0)
-                if pendingSnapshot == nil {
-                    pendingSnapshot = snapshot
-                }
-                writeScheduled = newer
-                writeLock.unlock()
-                if newer {
-                    writeQueue.async { [weak self] in
-                        self?.drainWrites()
-                    }
-                }
-                return
-            }
-        }
+        writer.enqueue(
+            records: records,
+            imageDeletes: images.compactMap(imageURL(for:))
+        )
     }
 
     private func loadFromDisk() {
@@ -408,11 +355,6 @@ public final class ClipboardHistoryStore {
         }
         try? manager.moveItem(at: indexURL, to: destination)
         HistoryStorage.restrictFile(destination)
-    }
-
-    private func deleteImage(_ record: ClipboardRecord) {
-        guard let url = imageURL(for: record) else { return }
-        try? FileManager.default.removeItem(at: url)
     }
 
     public enum StoreError: Error, Equatable {

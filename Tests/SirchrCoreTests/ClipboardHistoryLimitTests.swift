@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import SirchrCore
 
 final class ClipboardHistoryLimitTests: XCTestCase {
@@ -89,6 +90,88 @@ final class ClipboardHistoryLimitTests: XCTestCase {
         XCTAssertEqual(reloaded.records.map(\.text), ["종료 직전"])
     }
 
+    func testAddTextReturnsBeforeHistoryWriteFinishes() throws {
+        let probe = HistoryWriteProbe(delay: 0.4)
+        let store = try ClipboardHistoryStore(directory: directory, writeHistory: probe.write)
+
+        let oversized = String(repeating: "z", count: ClipboardHistoryStore.maxTextUTF8Bytes + 1)
+        XCTAssertThrowsError(try store.addText(oversized, sourceApp: "메모"))
+        XCTAssertTrue(store.records.isEmpty)
+
+        var elapsed = 0.0
+        let returned = expectation(description: "addText returned")
+        DispatchQueue.main.async {
+            let start = CFAbsoluteTimeGetCurrent()
+            _ = try? store.addText("디스크를 기다리지 않음", sourceApp: "메모")
+            elapsed = CFAbsoluteTimeGetCurrent() - start
+            returned.fulfill()
+        }
+        wait(for: [returned], timeout: 2)
+        XCTAssertLessThan(elapsed, 0.2)
+        XCTAssertFalse(probe.finished)
+        XCTAssertEqual(store.records.map(\.text), ["디스크를 기다리지 않음"])
+
+        store.flush()
+        XCTAssertTrue(probe.finished)
+        XCTAssertFalse(probe.wroteOnMain)
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.map(\.text), ["디스크를 기다리지 않음"])
+        XCTAssertFalse(reloaded.records.contains { ($0.text?.utf8.count ?? 0) > ClipboardHistoryStore.maxTextUTF8Bytes })
+    }
+
+    func testHistoryWriteRunsOffMainAndAddTextDoesNotWait() throws {
+        let probe = HistoryWriteProbe(delay: 0.4)
+        let store = try ClipboardHistoryStore(directory: directory, writeHistory: probe.write)
+
+        var elapsed = 0.0
+        let returned = expectation(description: "addText returned")
+        DispatchQueue.main.async {
+            let start = CFAbsoluteTimeGetCurrent()
+            _ = try? store.addText("메인에서 복사", sourceApp: "메모")
+            elapsed = CFAbsoluteTimeGetCurrent() - start
+            returned.fulfill()
+        }
+        wait(for: [returned], timeout: 2)
+        XCTAssertLessThan(elapsed, 0.2)
+        XCTAssertFalse(probe.wroteOnMain)
+
+        store.flush()
+        XCTAssertFalse(probe.wroteOnMain)
+        XCTAssertGreaterThan(probe.writeCount, 0)
+        XCTAssertTrue(probe.finished)
+    }
+
+    func testBlockedWriterCoalescesCopiesAndKeepsLatestSnapshot() throws {
+        let probe = HistoryWriteProbe(blockFirstWrite: true)
+        defer { probe.release() }
+        let store = try ClipboardHistoryStore(directory: directory, writeHistory: probe.write)
+        let copies = 20
+
+        let firstReturned = expectation(description: "first addText returned")
+        DispatchQueue.main.async {
+            _ = try? store.addText("copy-0", sourceApp: "메모")
+            firstReturned.fulfill()
+        }
+        wait(for: [firstReturned], timeout: 2)
+        XCTAssertEqual(probe.entered.wait(timeout: .now() + 2), .success)
+
+        for index in 1..<copies {
+            _ = try store.addText("copy-\(index)", sourceApp: "메모")
+        }
+        XCTAssertEqual(store.records.first?.text, "copy-\(copies - 1)")
+        XCTAssertEqual(probe.writeCount, 1)
+
+        probe.release()
+        store.flush()
+        XCTAssertLessThan(probe.writeCount, copies)
+        XCTAssertLessThanOrEqual(probe.writeCount, 3)
+
+        let reloaded = try ClipboardHistoryStore(directory: directory)
+        XCTAssertEqual(reloaded.records.first?.text, "copy-\(copies - 1)")
+        XCTAssertEqual(reloaded.records.count, copies)
+        XCTAssertEqual(reloaded.records.map(\.text), (0..<copies).reversed().map { "copy-\($0)" })
+    }
+
     func testExistingHistoryJSONStillLoads() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let json = """
@@ -109,5 +192,56 @@ final class ClipboardHistoryLimitTests: XCTestCase {
         let store = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(store.records.map(\.text), ["이전"])
         XCTAssertEqual(store.records.first?.pinned, false)
+    }
+}
+
+private final class HistoryWriteProbe {
+    private struct State: Sendable {
+        var writeCount = 0
+        var wroteOnMain = false
+        var finished = false
+        var blockedOnce = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let blockFirstWrite: Bool
+    private let delay: TimeInterval
+    let entered = DispatchSemaphore(value: 0)
+    private let proceed = DispatchSemaphore(value: 0)
+
+    init(blockFirstWrite: Bool = false, delay: TimeInterval = 0) {
+        self.blockFirstWrite = blockFirstWrite
+        self.delay = delay
+    }
+
+    var writeCount: Int { state.withLock { $0.writeCount } }
+    var wroteOnMain: Bool { state.withLock { $0.wroteOnMain } }
+    var finished: Bool { state.withLock { $0.finished } }
+
+    func write(_ data: Data, to url: URL) throws {
+        let shouldBlock = state.withLock { state -> Bool in
+            state.writeCount += 1
+            if Thread.isMainThread {
+                state.wroteOnMain = true
+            }
+            if blockFirstWrite && !state.blockedOnce {
+                state.blockedOnce = true
+                return true
+            }
+            return false
+        }
+        if shouldBlock {
+            entered.signal()
+            proceed.wait()
+        }
+        if delay > 0 {
+            Thread.sleep(forTimeInterval: delay)
+        }
+        try HistoryStorage.write(data, to: url)
+        state.withLock { $0.finished = true }
+    }
+
+    func release() {
+        proceed.signal()
     }
 }
