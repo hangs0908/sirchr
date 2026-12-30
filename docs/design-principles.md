@@ -43,7 +43,7 @@
 - 이유: 권장 설치는 Homebrew이고, Homebrew를 쓰지 않으면 DMG로 받는다.
 - 확인 방법: README의 설치 절과 릴리스 자산 `sirchr-<버전>.zip`, `sirchr-<버전>.dmg`가 있는지 본다. `Scripts/make-release.sh`가 zip과 DMG를 만드는지 본다.
 - 근거 종류: 오너 결정 / 병합 PR
-- 근거: 오너 결정 2026-12-24 — 개인 tap의 Homebrew cask. 오너 결정 2026-12-25 — DMG 배포. 무료 배포. [PR #14](https://github.com/hangs0908/sirchr/pull/14), [PR #15](https://github.com/hangs0908/sirchr/pull/15).
+- 근거: 오너 결정 2026-12-20 — 개인 Homebrew tap으로 받고 무료로 배포. 오너 결정 2026-12-25 — DMG 배포. [PR #14](https://github.com/hangs0908/sirchr/pull/14), [PR #15](https://github.com/hangs0908/sirchr/pull/15).
 - 확인 날짜: 2026-12-25
 
 ### P9. 받은 업데이트 앱은 실행 중인 앱과 같은 서명 요구사항을 만족할 때만 설치한다.
