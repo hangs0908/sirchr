@@ -34,6 +34,7 @@ final class ClipboardSourceTests: XCTestCase {
         XCTAssertEqual(text.sourceBundleID, "com.apple.TextEdit")
         XCTAssertEqual(image.sourceBundleID, "com.apple.Safari")
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.map(\.sourceBundleID), ["com.apple.Safari", "com.apple.TextEdit"])
         XCTAssertEqual(reloaded.records.map(\.text), ["이미지 출처", "텍스트 출처"])
@@ -106,6 +107,7 @@ final class ClipboardSourceTests: XCTestCase {
         try store.touch(first.id)
         XCTAssertEqual(store.records.first?.sourceBundleID, "com.apple.Safari")
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.first?.sourceBundleID, "com.apple.Safari")
     }

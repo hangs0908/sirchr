@@ -36,11 +36,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+          if [[ ! -f "$NOTES" ]]; then
+            echo "error: release notes $NOTES are missing." >&2
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" \
             "dist/sirchr-${VERSION}.zip" \
             "dist/sirchr-${VERSION}.dmg" \
             --title "sirchr ${VERSION}" \
-            --generate-notes
+            --notes-file "$NOTES"
       - name: Delete temporary signing keychain
         if: always()
         run: bash Scripts/cleanup-release-signing.sh
