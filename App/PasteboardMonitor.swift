@@ -35,12 +35,13 @@ final class PasteboardMonitor {
     }
 
     func ingestIfNeeded() {
-        let frontmost = Self.readFrontmostApp()
-        lastForeign = ClipboardSource.updatedLastForeign(
-            frontmost: frontmost,
+        let ingest = ClipboardSource.ingestSource(
+            readingFrontmost: { Self.readFrontmostApp() },
             ownBundleIDs: Self.ownBundleIDs,
-            previous: lastForeign
+            previousLastForeign: lastForeign
         )
+        lastForeign = ingest.lastForeign
+        let source = ingest.source
         let pasteboard = NSPasteboard.general
         let count = pasteboard.changeCount
         if count == ignoreChangeCount || count == lastChangeCount {
@@ -58,11 +59,6 @@ final class PasteboardMonitor {
             return
         }
         guard let captured = capture(pasteboard) else { return }
-        let source = ClipboardSource.recordedSource(
-            frontmost: frontmost,
-            ownBundleIDs: Self.ownBundleIDs,
-            lastForeign: lastForeign
-        )
         switch captured {
         case .text(let text):
             try? history.addText(text, sourceApp: source?.name, sourceBundleID: source?.bundleID)
