@@ -27,15 +27,15 @@ struct HistoryIndexWriter: Sendable {
         indexURL: URL,
         imagesDirectory: URL,
         queue: DispatchQueue = DispatchQueue(label: "sirchr.history-write", qos: .utility),
-        write: @escaping Write = { data, url in
-            try HistoryStorage.write(data, to: url)
-        }
+        write: Write? = nil
     ) {
         self.directory = directory
         self.indexURL = indexURL
         self.imagesDirectory = imagesDirectory
         self.queue = queue
-        self.write = write
+        self.write = write ?? { data, url in
+            try writeHistoryIndexFile(data, to: url)
+        }
         self.state = OSAllocatedUnfairLock(initialState: State())
     }
 
@@ -80,10 +80,7 @@ struct HistoryIndexWriter: Sendable {
             guard let job else { return }
 
             var wrote = false
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .millisecondsSince1970
-            if let data = try? encoder.encode(Snapshot(records: job.records)) {
+            if let data = try? HistoryIndexEncoding.data(for: job.records) {
                 do {
                     try write(data, indexURL)
                     HistoryStorage.restrictDirectory(directory)
@@ -119,7 +116,49 @@ struct HistoryIndexWriter: Sendable {
         }
     }
 
-    private struct Snapshot: Codable {
-        var records: [ClipboardRecord]
+}
+
+/// Writes `history.json`. Kept file-private so only this file can save the index.
+private func writeHistoryIndexFile(_ data: Data, to url: URL) throws {
+    try data.write(to: url, options: .atomic)
+    HistoryStorage.restrictFile(url)
+}
+
+/// Encodes known records normally and writes unknown records from their original JSON.
+enum HistoryIndexEncoding {
+    static func data(for records: [ClipboardRecord]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        var items: [Any] = []
+        for record in records {
+            if case .unknown(let original) = record.kind {
+                items.append(try unknownObject(record, original: original))
+            } else {
+                let encoded = try encoder.encode(record)
+                items.append(try JSONSerialization.jsonObject(with: encoded))
+            }
+        }
+        let root: [String: Any] = ["records": items]
+        return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    private static func unknownObject(_ record: ClipboardRecord, original: Data) throws -> [String: Any] {
+        guard var object = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
+            throw ClipboardHistoryStore.StoreError.unreadableHistory
+        }
+        object["id"] = record.id.uuidString
+        object["copiedAt"] = milliseconds(record.copiedAt)
+        object["pinned"] = record.pinned
+        if record.pinned, let pinnedAt = record.pinnedAt {
+            object["pinnedAt"] = milliseconds(pinnedAt)
+        } else {
+            object.removeValue(forKey: "pinnedAt")
+        }
+        return object
+    }
+
+    private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded(.towardZero))
     }
 }

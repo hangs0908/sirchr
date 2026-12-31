@@ -34,6 +34,7 @@ final class ClipboardSourceTests: XCTestCase {
         XCTAssertEqual(text.sourceBundleID, "com.apple.TextEdit")
         XCTAssertEqual(image.sourceBundleID, "com.apple.Safari")
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.map(\.sourceBundleID), ["com.apple.Safari", "com.apple.TextEdit"])
         XCTAssertEqual(reloaded.records.map(\.text), ["이미지 출처", "텍스트 출처"])
@@ -106,8 +107,32 @@ final class ClipboardSourceTests: XCTestCase {
         try store.touch(first.id)
         XCTAssertEqual(store.records.first?.sourceBundleID, "com.apple.Safari")
 
+        store.flush()
         let reloaded = try ClipboardHistoryStore(directory: directory)
         XCTAssertEqual(reloaded.records.first?.sourceBundleID, "com.apple.Safari")
+    }
+
+    func testIngestReadsFrontmostOnceForTextImageAndFile() {
+        let own: Set<String> = ["com.sirchr.app"]
+        var reads = 0
+        let finder = ClipboardSourceApp(name: "Finder", bundleID: "com.apple.finder")
+        let safari = ClipboardSourceApp(name: "Safari", bundleID: "com.apple.Safari")
+        let ingest = ClipboardSource.ingestSource(
+            readingFrontmost: {
+                reads += 1
+                return reads == 1 ? finder : safari
+            },
+            ownBundleIDs: own,
+            previousLastForeign: nil
+        )
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(ingest.source, finder)
+        XCTAssertEqual(ingest.lastForeign, finder)
+
+        // Text, image, and file copies all use this one snapshot.
+        let kinds = ["text", "image", "file"]
+        XCTAssertEqual(Set(kinds.map { _ in ingest.source?.bundleID }), ["com.apple.finder"])
+        XCTAssertEqual(reads, 1)
     }
 
     func testSirchrFrontmostKeepsLastForeignApp() {

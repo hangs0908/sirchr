@@ -25,13 +25,20 @@ public enum ClipboardImageDecoder {
     )
 
     public static func thumbnail(at url: URL, maxPixelSize: Int) -> ClipboardDecodedImage? {
-        guard let stored = StoredImageFile.read(at: url) else { return nil }
-        return thumbnail(data: stored.data, maxPixelSize: maxPixelSize)
+        if let stored = StoredImageFile.read(at: url) {
+            return thumbnail(data: stored.data, maxPixelSize: maxPixelSize)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return thumbnail(source: source, maxPixelSize: maxPixelSize)
     }
 
     public static func thumbnail(data: Data, maxPixelSize: Int) -> ClipboardDecodedImage? {
-        let maxPixelSize = max(1, maxPixelSize)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return thumbnail(source: source, maxPixelSize: maxPixelSize)
+    }
+
+    private static func thumbnail(source: CGImageSource, maxPixelSize: Int) -> ClipboardDecodedImage? {
+        let maxPixelSize = max(1, maxPixelSize)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

@@ -35,12 +35,13 @@ final class PasteboardMonitor {
     }
 
     func ingestIfNeeded() {
-        let frontmost = Self.readFrontmostApp()
-        lastForeign = ClipboardSource.updatedLastForeign(
-            frontmost: frontmost,
+        let ingest = ClipboardSource.ingestSource(
+            readingFrontmost: { Self.readFrontmostApp() },
             ownBundleIDs: Self.ownBundleIDs,
-            previous: lastForeign
+            previousLastForeign: lastForeign
         )
+        lastForeign = ingest.lastForeign
+        let source = ingest.source
         let pasteboard = NSPasteboard.general
         let count = pasteboard.changeCount
         if count == ignoreChangeCount || count == lastChangeCount {
@@ -58,16 +59,13 @@ final class PasteboardMonitor {
             return
         }
         guard let captured = capture(pasteboard) else { return }
-        let source = ClipboardSource.recordedSource(
-            frontmost: frontmost,
-            ownBundleIDs: Self.ownBundleIDs,
-            lastForeign: lastForeign
-        )
         switch captured {
         case .text(let text):
             try? history.addText(text, sourceApp: source?.name, sourceBundleID: source?.bundleID)
         case .image(let payload):
             try? history.addImage(payload, sourceApp: source?.name, sourceBundleID: source?.bundleID)
+        case .files(let paths):
+            _ = try? history.addFiles(paths, sourceApp: source?.name, sourceBundleID: source?.bundleID)
         }
     }
 
@@ -79,6 +77,10 @@ final class PasteboardMonitor {
     }
 
     private func capture(_ pasteboard: NSPasteboard) -> Captured? {
+        let filePaths = FileClipboard.paths(from: pasteboard)
+        if FileClipboard.prefersFiles(filePaths: filePaths) {
+            return .files(filePaths)
+        }
         let text = pasteboard.string(forType: .string)
         if let image = imagePayload(from: pasteboard, name: text), text == nil || Self.looksLikeImageName(text) {
             return .image(image)
@@ -141,6 +143,7 @@ final class PasteboardMonitor {
     private enum Captured {
         case text(String)
         case image(ImagePayload)
+        case files([String])
     }
 }
 
@@ -159,6 +162,10 @@ enum PasteService {
             pasteboard.setString(text, forType: .string)
         case .image:
             guard writeImage(record, history: history, pasteboard: pasteboard) else { return false }
+        case .file:
+            guard writeFiles(record, pasteboard: pasteboard) else { return false }
+        case .unknown:
+            return false
         }
         monitor.ignoreChangeCount = pasteboard.changeCount
         try? history.touch(record.id)
@@ -197,6 +204,17 @@ enum PasteService {
         if let rep = NSBitmapImageRep(data: data), let tiff = rep.tiffRepresentation {
             pasteboard.setData(tiff, forType: .tiff)
         }
+        return true
+    }
+
+    /// Writes remaining original files. Missing files are skipped. None left means failure.
+    private static func writeFiles(_ record: ClipboardRecord, pasteboard: NSPasteboard) -> Bool {
+        let paths = FileClipboard.existingPaths(record.filePaths ?? [])
+        guard !paths.isEmpty else { return false }
+        pasteboard.clearContents()
+        let urls = paths.map { URL(fileURLWithPath: $0) as NSURL }
+        guard pasteboard.writeObjects(urls) else { return false }
+        pasteboard.setPropertyList(paths, forType: NSPasteboard.PasteboardType(FileClipboard.filenamesPasteboardType))
         return true
     }
 }
