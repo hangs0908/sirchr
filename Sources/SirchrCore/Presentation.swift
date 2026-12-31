@@ -81,9 +81,13 @@ public enum ClipboardPresentation {
         switch record.kind {
         case .image:
             return "이미지"
+        case .file:
+            return "파일"
         case .text:
             if let text = record.text, isLink(text) { return "링크" }
             return "텍스트"
+        case .unknown:
+            return ""
         }
     }
 

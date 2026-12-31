@@ -172,6 +172,70 @@ final class ClipboardHistoryLimitTests: XCTestCase {
         XCTAssertEqual(reloaded.records.map(\.text), (0..<copies).reversed().map { "copy-\($0)" })
     }
 
+    func testAddFilesPinAndClearReturnBeforeHistoryWriteFinishes() throws {
+        let file = directory.appendingPathComponent("note.txt")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("note".utf8).write(to: file)
+
+        try assertMainCallDoesNotWaitForWrite { store in
+            _ = try store.addFiles([file.path], sourceApp: "Finder")
+        }
+        try assertMainCallDoesNotWaitForWrite(
+            setup: { store in
+                _ = try store.addText("고정할 글", sourceApp: "메모")
+            },
+            body: { store in
+                let id = try XCTUnwrap(store.records.first?.id)
+                try store.togglePin(id: id)
+            }
+        )
+        try assertMainCallDoesNotWaitForWrite(
+            setup: { store in
+                _ = try store.addText("비울 글", sourceApp: "메모")
+            },
+            body: { store in
+                try store.clearUnpinned()
+            }
+        )
+    }
+
+    private func assertMainCallDoesNotWaitForWrite(
+        setup: ((ClipboardHistoryStore) throws -> Void)? = nil,
+        body: @escaping (ClipboardHistoryStore) throws -> Void
+    ) throws {
+        let probe = HistoryWriteProbe(delay: 0.4)
+        let store = try ClipboardHistoryStore(directory: directory, writeHistory: probe.write)
+        if let setup {
+            try setup(store)
+            store.flush()
+            probe.resetFinished()
+        }
+
+        var elapsed = 0.0
+        var callError: Error?
+        let returned = expectation(description: "main call returned")
+        DispatchQueue.main.async {
+            let start = CFAbsoluteTimeGetCurrent()
+            do {
+                try body(store)
+            } catch {
+                callError = error
+            }
+            elapsed = CFAbsoluteTimeGetCurrent() - start
+            returned.fulfill()
+        }
+        wait(for: [returned], timeout: 2)
+        XCTAssertNil(callError)
+        XCTAssertLessThan(elapsed, 0.2)
+        XCTAssertFalse(probe.finished)
+        XCTAssertFalse(probe.wroteOnMain)
+
+        store.flush()
+        XCTAssertTrue(probe.finished)
+        XCTAssertFalse(probe.wroteOnMain)
+        XCTAssertGreaterThan(probe.writeCount, 0)
+    }
+
     func testExistingHistoryJSONStillLoads() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let json = """
@@ -237,8 +301,12 @@ private final class HistoryWriteProbe {
         if delay > 0 {
             Thread.sleep(forTimeInterval: delay)
         }
-        try HistoryStorage.write(data, to: url)
+        try data.write(to: url, options: .atomic)
         state.withLock { $0.finished = true }
+    }
+
+    func resetFinished() {
+        state.withLock { $0.finished = false }
     }
 
     func release() {

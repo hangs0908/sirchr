@@ -31,6 +31,26 @@ public enum ClipboardSource {
         return path
     }
 
+    /// One ingest reads the frontmost app once. Text, image, and file copies share that snapshot.
+    public static func ingestSource(
+        readingFrontmost: () -> ClipboardSourceApp?,
+        ownBundleIDs: Set<String>,
+        previousLastForeign: ClipboardSourceApp?
+    ) -> (source: ClipboardSourceApp?, lastForeign: ClipboardSourceApp?) {
+        let frontmost = readingFrontmost()
+        let lastForeign = updatedLastForeign(
+            frontmost: frontmost,
+            ownBundleIDs: ownBundleIDs,
+            previous: previousLastForeign
+        )
+        let source = recordedSource(
+            frontmost: frontmost,
+            ownBundleIDs: ownBundleIDs,
+            lastForeign: lastForeign
+        )
+        return (source, lastForeign)
+    }
+
     /// Reads the frontmost app once, then decides the source from that single snapshot.
     public static func recordedSource(
         readingFrontmost: () -> ClipboardSourceApp?,
