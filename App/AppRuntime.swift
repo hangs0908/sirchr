@@ -97,6 +97,7 @@ final class AppRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         monitor.stop()
+        model.history.flush()
         trustTimer?.invalidate()
         menuObservers.forEach(NotificationCenter.default.removeObserver)
         menuObservers.removeAll()
