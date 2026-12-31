@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      SIRCHR_EXPECTED_DESIGNATED_REQUIREMENT: 'identifier "com.sirchr.app" and certificate leaf = H"504b96fb88dd3fca1449f682b460e1a521642f07"'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Test
+        run: swift test
+      - name: SwiftLint
+        run: |
+          brew install swiftlint
+          swiftlint --strict
+      - name: Build, sign, verify, and package
+        env:
+          SIRCHR_SIGNING_P12_BASE64: ${{ secrets.SIRCHR_SIGNING_P12_BASE64 }}
+          SIRCHR_SIGNING_P12_PASSWORD: ${{ secrets.SIRCHR_SIGNING_P12_PASSWORD }}
+          SIRCHR_RELEASE_TAG: ${{ github.ref_name }}
+        run: bash Scripts/ci-release.sh
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/sirchr-${VERSION}.zip" \
+            "dist/sirchr-${VERSION}.dmg" \
+            --title "sirchr ${VERSION}" \
+            --generate-notes
+      - name: Delete temporary signing keychain
+        if: always()
+        run: bash Scripts/cleanup-release-signing.sh
